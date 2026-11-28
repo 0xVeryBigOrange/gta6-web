@@ -82,7 +82,7 @@ export const CHAPTERS = [
     title: '第一章 · 橙爪的局',
     kind: 'reach',
     spot: { x: 0, z: 58, r: 7 },
-    objective: '故事 1/9 · 跟着黄线去交易所',
+    objective: '故事 1/10 · 跟着黄线去交易所',
     reward: { usd: 500, rep: 20 },
     intro: [
       { who: '橙爪', text: '大橙子，别在斑马线上发呆。这城里每个人都在喊单。' },
@@ -99,7 +99,7 @@ export const CHAPTERS = [
     title: '第二章 · 汪言造势',
     kind: 'pump',
     spot: { x: 230, z: 214, r: 7 },
-    objective: '故事 2/9 · 到海滩拉盘点，按 E',
+    objective: '故事 2/10 · 到海滩拉盘点，按 E',
     reward: { orng: 1500, rep: 22 },
     intro: [
       { who: '汪言', text: '听见没有？社区需要一个符号。大橙子币今天必须被看见。' },
@@ -118,8 +118,8 @@ export const CHAPTERS = [
     spot: { x: -380, z: 239, r: 16 },
     back: { x: 28, z: -70, r: 8 },
     mid: '码头到了。把车开回老鲸的阁楼。',
-    objective: '故事 3/9 · 开车去码头',
-    backText: '故事 3/9 · 开回老鲸的阁楼',
+    objective: '故事 3/10 · 开车去码头',
+    backText: '故事 3/10 · 开回老鲸的阁楼',
     reward: { usd: 2500, rep: 28 },
     intro: [
       { who: '老鲸', text: '我的冷钱包在码头。你去确认它还在，再开回来。' },
@@ -142,8 +142,8 @@ export const CHAPTERS = [
       { x: 96, z: 58 },
     ],
     wanted: 2,
-    objective: '故事 4/9 · 捡回三袋流动性',
-    backText: '故事 4/9 · 把袋子送回柜姐凯',
+    objective: '故事 4/10 · 捡回三袋流动性',
+    backText: '故事 4/10 · 把袋子送回柜姐凯',
     reward: { btc: 0.008, rep: 32 },
     intro: [
       { who: '柜姐凯', text: '储备证明在做审计。审计期间，那三袋流动性先放在街上了。' },
@@ -161,7 +161,7 @@ export const CHAPTERS = [
     kind: 'escape',
     spot: { x: 0, z: -58, r: 7 },
     wanted: 3,
-    objective: '故事 5/9 · 甩掉星星，再进安全屋',
+    objective: '故事 5/10 · 甩掉星星，再进安全屋',
     reward: { usd: 2000, rep: 34 },
     intro: [
       { who: '格探员', text: '橙氏基金、海滩喊单、街上的袋子。度假笔记已经够厚了。' },
@@ -178,7 +178,7 @@ export const CHAPTERS = [
     title: '第六章 · 零日开门',
     kind: 'fly',
     spot: { x: -380, z: 239, r: 18 },
-    objective: '故事 6/9 · 上码头的飞机或直升机，拉到高处',
+    objective: '故事 6/10 · 上码头的飞机或直升机，拉到高处',
     reward: { sol: 2, rep: 26 },
     intro: [
       { who: '零日', text: '交易所的门我开过一条缝。缝在天上，不在登录页。' },
@@ -199,7 +199,7 @@ export const CHAPTERS = [
       { x: 174, z: -90, r: 8 },
       { x: 174, z: -174, r: 8 },
     ],
-    objective: '故事 7/9 · 穿过橙爪的光环',
+    objective: '故事 7/10 · 穿过橙爪的光环',
     reward: { usd: 1500, rep: 24 },
     intro: [
       { who: '橙爪', text: '正经事做完了？那来点不正经的。三个环，谁先怂谁请饮料。' },
@@ -216,7 +216,7 @@ export const CHAPTERS = [
     title: '终章 · 链还亮着',
     kind: 'finale',
     spot: { x: -400, z: 280, r: 18 },
-    objective: '故事 8/9 · 去港口，再把直升机拉高离开',
+    objective: '故事 8/10 · 去港口，再把直升机拉高离开',
     reward: { usd: 5000, btc: 0.01, rep: 50 },
     intro: [
       { who: '零日', text: '格探员的假日、柜姐的账、老鲸的冷钱包，今晚会在港口对上。' },
@@ -244,7 +244,7 @@ export const CHAPTERS = [
       { x: -14, z: 58 },
     ],
     escape: { x: 0, z: -58, r: 8 },
-    objective: '故事 9/9 · 去东侧路口踩点',
+    objective: '故事 9/10 · 去东侧路口踩点',
     reward: { usd: 8000, btc: 0.012, rep: 55 },
     intro: [
       { who: '柜姐凯', text: '终章的灯还亮着，金库的灯不该亮。审计要进门，门里那三袋得先换个地方。' },
@@ -254,7 +254,36 @@ export const CHAPTERS = [
     outro: [
       { who: '柜姐凯', text: '账上写：正常冷存储迁移。你的一成已经在现金里，剩下的当没看见。' },
       { who: '格探员', text: '金库空了，笔记又厚了一页。下一趟我不走正门。' },
-      { who: '橙爪', text: '所以第九章也是：链还亮着，库不太亮。' },
+      { who: '橙爪', text: '所以第九章也是：链还亮着，库不太亮。机房的事，去问码头上那个戴兜帽的。' },
+    ],
+  },
+  {
+    id: 'story-raid',
+    giver: 'zero',
+    title: '第十章 · 冷钱包机房',
+    kind: 'raid',
+    scout: { x: 0, z: -116, r: 10 },
+    gear: { x: 116, z: 58, r: 8 },
+    car: { x: 116, z: 42 },
+    door: { x: 58, z: -116, r: 7 },
+    bags: [
+      { x: 46, z: -116 },
+      { x: 74, z: -116 },
+    ],
+    escape: { x: 0, z: -58, r: 9 },
+    objective: '故事 10/10 · 去南岸路口踩点',
+    reward: { usd: 9000, sol: 4, rep: 60 },
+    intro: [
+      { who: '零日', text: '金库那笔是凯的账。南岸矿场的冷钱包是矿工帮的电费，两台机柜，离线签的。' },
+      { who: '你', text: '怎么进？' },
+      { who: '零日', text: '先去南岸路口看一眼。再去东市武器店拿切割器，黄车停在旁边。开到机房，下车搬两台。' },
+      { who: '橙爪', text: '警报会响。星星没灭之前别进安全屋。车别扔，扔了这单就算步行抢劫。' },
+    ],
+    outro: [
+      { who: '零日', text: '两台都在。链上会显示一次漂亮的离线签名。' },
+      { who: '柜姐凯', text: '我没看见。我的金库也还是空的。' },
+      { who: '格探员', text: '笔记又多一页。这次我记下了车牌。' },
+      { who: '你', text: '车还停在门口。矿场的灯可以再暗一点。' },
     ],
   },
 ];

@@ -37,6 +37,8 @@ export const ACHIEVEMENTS = [
   { id: 'drop_bag', name: '先到先得', desc: '抢走一次空投', stat: 'airdrops', need: 1, reward: 600 },
   { id: 'dip', name: '闪崩抄底', desc: '在闪崩时于交易所抄底', stat: 'crashes', need: 1, reward: 700 },
   { id: 'shout', name: '喊单一声', desc: '参加一次街头拉盘', stat: 'pumps', need: 1, reward: 650 },
+  { id: 'raid', name: '机房空了', desc: '完成冷钱包机房抢劫', stat: 'raids', need: 1, reward: 1600 },
+  { id: 'getaway', name: '车还在', desc: '开着逃跑车把赃款送回安全屋', stat: 'getaways', need: 1, reward: 900 },
 ];
 
 const TRACK_STAT = {
@@ -57,6 +59,8 @@ const TRACK_STAT = {
   drop: 'airdrops',
   crash: 'crashes',
   pump: 'pumps',
+  raid: 'raids',
+  getaway: 'getaways',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -83,6 +87,8 @@ export function emptyStats() {
     airdrops: 0,
     crashes: 0,
     pumps: 0,
+    raids: 0,
+    getaways: 0,
   };
 }
 
