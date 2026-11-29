@@ -13,6 +13,7 @@ export const QUEST_POOL = [
   { id: 'turf', name: '打下一块地盘', need: 1, reward: 1000, track: 'turf' },
   { id: 'defend', name: '守住一次地盘反攻', need: 1, reward: 900, track: 'defend' },
   { id: 'drop', name: '抢走一次空投', need: 1, reward: 700, track: 'drop' },
+  { id: 'taxi', name: '送完一单夜班招手', need: 1, reward: 700, track: 'taxi' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -23,6 +24,7 @@ export const ACHIEVEMENTS = [
   { id: 'champ', name: '夜赛冠军', desc: '赢下一场地下赛', stat: 'raceWins', need: 1, reward: 900 },
   { id: 'hotlap', name: '标杆圈速', desc: '把一条赛道跑进标杆时间', stat: 'hotlaps', need: 1, reward: 1200 },
   { id: 'cab', name: '夜班司机', desc: '送完一单出租', stat: 'taxis', need: 1, reward: 400 },
+  { id: 'shift', name: '夜班满员', desc: '累计送完 5 单招手出租', stat: 'taxis', need: 5, reward: 1200 },
   { id: 'desk', name: '柜台上的人', desc: '在交易所成交 3 次', stat: 'trades', need: 3, reward: 700 },
   { id: 'miles', name: '城里的路', desc: '累计开车或骑行 2000 米', stat: 'drives', need: 2000, reward: 800 },
   { id: 'clean', name: '甩掉星星', desc: '累计摆脱通缉 3 次', stat: 'clears', need: 3, reward: 600 },
