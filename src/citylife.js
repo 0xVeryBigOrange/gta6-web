@@ -39,19 +39,54 @@ function buildGraph(roads) {
   const pos = new Map();
   const next = new Map();
   const keyOf = (x, z) => `${Math.round(x)}:${Math.round(z)}`;
-  const join = (a, b, w) => {
+  const join = (a, b) => {
+    if (!a || !b || a === b) return;
+    const pa = pos.get(a);
+    const pb = pos.get(b);
+    const w = Math.hypot(pb.x - pa.x, pb.z - pa.z) || 1;
     if (!next.has(a)) next.set(a, []);
+    if (!next.has(b)) next.set(b, []);
     next.get(a).push({ to: b, w });
+    next.get(b).push({ to: a, w });
   };
-  for (const seg of roads) {
-    const a = keyOf(seg.ax, seg.az);
-    const b = keyOf(seg.bx, seg.bz);
-    pos.set(a, { x: seg.ax, z: seg.az });
-    pos.set(b, { x: seg.bx, z: seg.bz });
-    const w = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az) || 1;
-    join(a, b, w);
-    join(b, a, w);
+  const cuts = roads.map((seg) => {
+    const list = [
+      { t: 0, x: seg.ax, z: seg.az },
+      { t: 1, x: seg.bx, z: seg.bz },
+    ];
+    return list;
+  });
+  for (let i = 0; i < roads.length; i += 1) {
+    const a = roads[i];
+    const dax = a.bx - a.ax;
+    const daz = a.bz - a.az;
+    for (let j = i + 1; j < roads.length; j += 1) {
+      const b = roads[j];
+      const dbx = b.bx - b.ax;
+      const dbz = b.bz - b.az;
+      const den = dax * dbz - daz * dbx;
+      if (Math.abs(den) < 1e-4) continue;
+      const dx = b.ax - a.ax;
+      const dz = b.az - a.az;
+      const ta = (dx * dbz - dz * dbx) / den;
+      const tb = (dx * daz - dz * dax) / den;
+      if (ta < -0.02 || ta > 1.02 || tb < -0.02 || tb > 1.02) continue;
+      const x = a.ax + dax * ta;
+      const z = a.az + daz * ta;
+      cuts[i].push({ t: Math.min(1, Math.max(0, ta)), x, z });
+      cuts[j].push({ t: Math.min(1, Math.max(0, tb)), x, z });
+    }
   }
+  cuts.forEach((list) => {
+    list.sort((p, q) => p.t - q.t);
+    const keys = [];
+    for (const point of list) {
+      const key = keyOf(point.x, point.z);
+      if (!pos.has(key)) pos.set(key, { x: point.x, z: point.z });
+      if (keys[keys.length - 1] !== key) keys.push(key);
+    }
+    for (let i = 1; i < keys.length; i += 1) join(keys[i - 1], keys[i]);
+  });
   return { pos, next };
 }
 
@@ -69,48 +104,85 @@ function nearest(graph, x, z) {
 }
 
 export function routeOnRoads(roads, ax, az, bx, bz) {
-  if (!roads?.length) return [{ x: ax, z: az }, { x: bx, z: bz }];
+  if (!roads?.length) return [];
   if (!roads.gpsGraph) roads.gpsGraph = buildGraph(roads);
   const graph = roads.gpsGraph;
   const start = nearest(graph, ax, az);
   const goal = nearest(graph, bx, bz);
-  if (!start || !goal) return [{ x: ax, z: az }, { x: bx, z: bz }];
-  if (start === goal) return [{ x: ax, z: az }, graph.pos.get(goal), { x: bx, z: bz }];
-  const goalPos = graph.pos.get(goal);
-  const open = [start];
-  const came = new Map();
-  const score = new Map([[start, 0]]);
-  const guess = new Map([[start, Math.hypot(graph.pos.get(start).x - goalPos.x, graph.pos.get(start).z - goalPos.z)]]);
-  const seen = new Set();
-  let guard = 0;
-  while (open.length && guard < 800) {
-    guard += 1;
-    open.sort((a, b) => (guess.get(a) || 0) - (guess.get(b) || 0));
-    const cur = open.shift();
-    if (cur === goal) break;
-    if (seen.has(cur)) continue;
-    seen.add(cur);
-    for (const edge of graph.next.get(cur) || []) {
-      const nextScore = (score.get(cur) || 0) + edge.w;
-      if (nextScore >= (score.get(edge.to) ?? Infinity)) continue;
-      came.set(edge.to, cur);
-      score.set(edge.to, nextScore);
-      const p = graph.pos.get(edge.to);
-      guess.set(edge.to, nextScore + Math.hypot(p.x - goalPos.x, p.z - goalPos.z));
-      open.push(edge.to);
+  if (!start || !goal) return [];
+  const points = [];
+  if (start === goal) {
+    points.push(graph.pos.get(goal));
+  } else {
+    const goalPos = graph.pos.get(goal);
+    const open = [start];
+    const came = new Map();
+    const score = new Map([[start, 0]]);
+    const guess = new Map([[start, Math.hypot(graph.pos.get(start).x - goalPos.x, graph.pos.get(start).z - goalPos.z)]]);
+    const seen = new Set();
+    let guard = 0;
+    while (open.length && guard < 800) {
+      guard += 1;
+      open.sort((a, b) => (guess.get(a) || 0) - (guess.get(b) || 0));
+      const cur = open.shift();
+      if (cur === goal) break;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const edge of graph.next.get(cur) || []) {
+        const nextScore = (score.get(cur) || 0) + edge.w;
+        if (nextScore >= (score.get(edge.to) ?? Infinity)) continue;
+        came.set(edge.to, cur);
+        score.set(edge.to, nextScore);
+        const p = graph.pos.get(edge.to);
+        guess.set(edge.to, nextScore + Math.hypot(p.x - goalPos.x, p.z - goalPos.z));
+        open.push(edge.to);
+      }
+    }
+    if (!came.has(goal)) return [];
+    const keys = [goal];
+    let walk = goal;
+    while (came.has(walk) && keys.length < 80) {
+      walk = came.get(walk);
+      keys.push(walk);
+      if (walk === start) break;
+    }
+    keys.reverse();
+    for (const key of keys) points.push(graph.pos.get(key));
+  }
+  if (!points.length) return [];
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (Math.hypot(ax - first.x, az - first.z) < 48) points.unshift({ x: ax, z: az });
+  if (Math.hypot(bx - last.x, bz - last.z) < 48) points.push({ x: bx, z: bz });
+  return points;
+}
+
+export function sampleRoute(points, step = 12) {
+  const out = [];
+  if (!points || points.length < 2) return out;
+  let acc = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < 0.05) continue;
+    let walked = 0;
+    while (walked < len) {
+      const need = step - acc;
+      if (walked + need <= len) {
+        walked += need;
+        acc = 0;
+        const u = walked / len;
+        out.push({
+          x: a.x + (b.x - a.x) * u,
+          z: a.z + (b.z - a.z) * u,
+          yaw: Math.atan2(b.x - a.x, b.z - a.z),
+        });
+      } else {
+        acc += len - walked;
+        break;
+      }
     }
   }
-  if (!came.has(goal) && start !== goal) return [{ x: ax, z: az }, { x: bx, z: bz }];
-  const keys = [goal];
-  let walk = goal;
-  while (came.has(walk) && keys.length < 80) {
-    walk = came.get(walk);
-    keys.push(walk);
-    if (walk === start) break;
-  }
-  keys.reverse();
-  const points = [{ x: ax, z: az }];
-  for (const key of keys) points.push(graph.pos.get(key));
-  points.push({ x: bx, z: bz });
-  return points;
+  return out;
 }
