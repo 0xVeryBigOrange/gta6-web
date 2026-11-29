@@ -79,6 +79,7 @@ import {
   validNick,
 } from './cloud.js';
 import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tintActor } from './story.js';
+import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
 
 const WEAPONS = {
   fist: { name: '拳头', dmg: 24, cd: 0.48, range: 2.3 },
@@ -170,6 +171,15 @@ export class Game {
     this.turfTold = false;
     this.gang = null;
     this.taxi = null;
+    this.fare = null;
+    this.hail = null;
+    this.hailNpc = null;
+    this.fareClock = 14;
+    this.fareOut = 0;
+    this.lastFareId = '';
+    this.fareRing = null;
+    this.hailRing = null;
+    this.objectiveShown = '';
     this.atmUse = 0;
     this.eventTimer = 20;
     this.daily = null;
@@ -317,6 +327,14 @@ export class Game {
         income: incomePerMin(this.turf.owned),
       }),
       renderFrame: () => this.renderFrame(),
+      spawnFare: () => this.debugSpawnFare(),
+      fareState: () => ({
+        hail: this.hail?.id || '',
+        phase: this.fare?.phase || '',
+        dest: this.fare?.dest?.name || '',
+        x: this.hail?.x ?? this.fare?.dest?.x ?? null,
+        z: this.hail?.z ?? this.fare?.dest?.z ?? null,
+      }),
     };
   }
 
@@ -879,6 +897,7 @@ export class Game {
         this.updateCombat(dt, ctrl);
       }
       this.updateTraffic(dt);
+      this.tickFares(dt);
       this.updateNpcs(dt);
       this.updateWanted(dt);
       this.updateMission(dt);
@@ -924,6 +943,7 @@ export class Game {
     this.world.update(focus.x, focus.z, this.time);
     this.updateSparks(wall);
     this.updateHud(dt);
+    if (this.mode === 'play') this.paintFareLine();
     this.input.endFrame();
     this.fireLatch = false;
   }
@@ -1182,6 +1202,14 @@ export class Game {
   updateNpcs(dt) {
     const focus = this.focus();
     for (const npc of this.npcs) {
+      if (npc.team === 'hail') {
+        const dist = Math.hypot(npc.x - focus.x, npc.z - focus.z);
+        npc.actor.model.visible = npc.alive && dist < (this.quality === 'low' ? 90 : 140);
+        npc.actor.model.position.set(npc.x, 0, npc.z);
+        npc.actor.model.rotation.y = npc.yaw;
+        if (npc.actor.model.visible) npc.actor.mixer.update(dt);
+        continue;
+      }
       if (npc.shockRunner) {
         this.stepShockRunner(npc, dt);
         continue;
@@ -1432,6 +1460,7 @@ export class Game {
     this.ammo.pistol.mag = WEAPONS.pistol.mag;
     this.ammo.rifle.mag = WEAPONS.rifle.mag;
     if (this.vehicle) this.exitVehicle();
+    if (this.fare || this.hail) this.clearFare('送到医院，这一单黄了');
     if (this.war || this.raid) this.abortTurf('送到医院，地盘战中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
@@ -1956,6 +1985,8 @@ export class Game {
     if (shockPrompt) bits.push(shockPrompt);
     const chainLine = chainPrompt(this);
     if (chainLine) bits.push(chainLine);
+    const fareLine = this.farePrompt();
+    if (fareLine) bits.push(fareLine);
     if (this.mission?.id === 'story-raid') {
       if (this.mission.phase === 'gear' && this.vehicle) bits.push('先下车拿切割器');
       if (this.mission.phase === 'wheel') bits.push('按 F 上黄色 SUV');
@@ -2010,6 +2041,7 @@ export class Game {
     }
     if (this.tryStoryTalk()) return;
     if (this.storyInteract()) return;
+    if (this.tryFare()) return;
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
@@ -2472,6 +2504,11 @@ export class Game {
     this.usd = data.usd;
     this.bal = fillBal(data.bal);
     this.chain = readChain(data.chain);
+    this.clearFare('');
+    this.fare = readFare(data.fare);
+    this.fareClock = this.fare ? 8 : 14;
+    this.fareOut = 0;
+    this.lastFareId = this.fare?.id || '';
     this.ownedCars = new Set(data.ownedCars || ['sedan']);
     this.ownedProps = new Set(data.ownedProps || []);
     this.done = new Set(data.done || []);
@@ -2545,6 +2582,9 @@ export class Game {
       achievements: this.progress?.achievements || [],
       stats: this.progress?.stats || null,
       chain: chainSave(this.chain),
+      fare: this.fare?.phase === 'drop'
+        ? { id: this.fare.id, fromX: this.fare.fromX, fromZ: this.fare.fromZ }
+        : null,
       orngMult: getOrngMult(),
       hp: this.player.hp,
       armor: this.player.armor,
@@ -2855,6 +2895,7 @@ export class Game {
       this.ui.toast('下车再宣战');
       return;
     }
+    if (this.fare || this.hail) this.clearFare('要开打了，乘客跑了');
     this.spawnWave(turf);
     this.war = { id: turf.id, leash: 0 };
     this.invuln = Math.max(this.invuln, 1.1);
@@ -2906,6 +2947,7 @@ export class Game {
       return;
     }
     const turf = pool[Math.floor(this.rng() * pool.length)];
+    if (this.fare || this.hail) this.clearFare('地盘被打了，这一单黄了');
     this.spawnWave(turf);
     this.raid = { id: turf.id, left: 90 };
     this.objectiveSig = '';
@@ -3635,6 +3677,7 @@ export class Game {
       this.ui.toast('先把当前任务做完，再来发车');
       return;
     }
+    if (this.fare || this.hail) this.clearFare('比赛开始，乘客先下车');
     let car = this.vehicle;
     if (car && car.kind !== 'car' && car.kind !== 'bike') {
       this.ui.toast('换一辆车或摩托再发车');
@@ -4205,6 +4248,16 @@ export class Game {
       ctx.arc(toX(this.shock.x), toY(this.shock.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (this.hail) {
+      ctx.fillStyle = '#ff8a1e';
+      ctx.fillRect(toX(this.hail.x) - 3, toY(this.hail.z) - 3, 6, 6);
+    }
+    if (this.fare?.phase === 'drop') {
+      ctx.fillStyle = '#3df0ff';
+      ctx.beginPath();
+      ctx.arc(toX(this.fare.dest.x), toY(this.fare.dest.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     if (this.beacon?.visible) {
       ctx.fillStyle = '#ff8a1e';
       ctx.beginPath();
@@ -4298,6 +4351,8 @@ export class Game {
     this.refreshFlags();
     this.ui.setRace('');
     this.taxi = null;
+    this.clearFare('');
+    this.fareClock = 14;
     this.goalHint = null;
     this.storyChapter = 0;
     this.daily = dailyFor(new Date().toISOString().slice(0, 10));
@@ -5023,6 +5078,257 @@ export class Game {
       level: this.level(),
       route: this.routeCount || 0,
       jumpY: this.player.y,
+      fare: this.fare?.id || '',
+      hail: this.hail?.id || '',
     };
+  }
+
+  ensureFareRings() {
+    if (this.fareRing) return;
+    const ring = (color, radius) => {
+      const mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(radius, 0.07, 6, 22),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8 }),
+      );
+      mesh.rotation.x = Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    this.hailRing = ring(0xff8a1e, 1.5);
+    this.fareRing = ring(0x3df0ff, 2.3);
+  }
+
+  clearFare(reason) {
+    const had = !!(this.fare || this.hail);
+    this.fare = null;
+    this.fareOut = 0;
+    this.dismissHail();
+    if (this.fareRing) this.fareRing.visible = false;
+    if (had && reason) {
+      this.ui.toast(reason);
+      this.fareClock = 16;
+    }
+    this.paintFareLine();
+  }
+
+  dismissHail() {
+    this.hail = null;
+    if (this.hailRing) this.hailRing.visible = false;
+    const npc = this.hailNpc;
+    this.hailNpc = null;
+    if (!npc) return;
+    const idx = this.npcs.indexOf(npc);
+    if (idx >= 0) this.npcs.splice(idx, 1);
+    npc.actor.mixer.stopAllAction();
+    npc.actor.model.removeFromParent();
+  }
+
+  placeHail(spot, passenger) {
+    this.dismissHail();
+    const pack = this.assets.people?.[passenger.pack]?.template ? passenger.pack : 'male';
+    const npc = this.makeNpc(pack);
+    npc.team = 'hail';
+    npc.alive = true;
+    npc.hp = 80;
+    npc.x = spot.x;
+    npc.z = spot.z;
+    npc.yaw = spot.yaw;
+    const wave = Object.keys(npc.actor.actions).find((name) => /wave/i.test(name));
+    npc.actor.play(wave || 'Idle', { fade: 0.05 });
+    npc.actor.model.add(makeNameTag(passenger.name, '#ffd56a'));
+    this.npcs.push(npc);
+    this.hailNpc = npc;
+    this.hail = {
+      id: passenger.id,
+      name: passenger.name,
+      line: passenger.line,
+      pack: passenger.pack,
+      dest: passenger.dest,
+      pay: passenger.pay,
+      tip: passenger.tip,
+      heat: passenger.heat || 0,
+      x: spot.x,
+      z: spot.z,
+      age: 0,
+    };
+    this.ensureFareRings();
+    this.hailRing.visible = true;
+    this.hailRing.position.set(spot.x, 0.14, spot.z);
+    this.ui.toast(`${passenger.name}在路边招手：${passenger.line}`);
+    this.paintFareLine();
+  }
+
+  debugSpawnFare() {
+    const here = this.focus();
+    const yaw = this.vehicle?.yaw || this.player.yaw || 0;
+    const spot = hailSpot(this) || {
+      x: here.x + Math.sin(yaw) * 8,
+      z: here.z + Math.cos(yaw) * 8,
+      yaw: yaw + Math.PI,
+    };
+    const passenger = pickPassenger(this.rng, this.lastFareId);
+    this.placeHail(spot, passenger);
+    return { id: passenger.id, name: passenger.name, x: spot.x, z: spot.z };
+  }
+
+  tickFares(dt) {
+    if (this.mission || this.race || this.war || this.raid) {
+      if (this.fare || this.hail) this.clearFare('这一单先放一放');
+      return;
+    }
+    if (this.hailNpc && !this.hailNpc.alive) {
+      this.dismissHail();
+      this.ui.toast('乘客被吓跑了');
+      this.fareClock = 16;
+    }
+    if (this.hail) {
+      this.hail.age += dt;
+      const here = this.focus();
+      const away = Math.hypot(this.hail.x - here.x, this.hail.z - here.z);
+      if (this.hail.age > 42 || away > 130) {
+        this.dismissHail();
+        this.ui.toast('那人不等了');
+        this.fareClock = 12;
+      } else if (this.hailRing) {
+        this.hailRing.visible = true;
+        this.hailRing.position.set(this.hail.x, 0.14, this.hail.z);
+        this.hailRing.scale.setScalar(1 + Math.sin(this.time * 5) * 0.06);
+      }
+    }
+    if (this.fare?.phase === 'drop') {
+      if (!ridingFare(this.vehicle)) {
+        this.fareOut += dt;
+        if (this.fareOut > 12) this.clearFare('乘客等不及，自己走了');
+      } else this.fareOut = 0;
+      if (this.fare?.phase === 'drop') {
+        this.ensureFareRings();
+        this.fareRing.visible = true;
+        this.fareRing.position.set(this.fare.dest.x, 0.16, this.fare.dest.z);
+        this.fareRing.scale.setScalar(1 + Math.sin(this.time * 3) * 0.05);
+      }
+    } else if (this.fareRing) this.fareRing.visible = false;
+    if (this.hail || this.fare || this.taxi) {
+      this.paintFareLine();
+      return;
+    }
+    if (this.guideStep < GUIDE.length) return;
+    if (!ridingFare(this.vehicle)) return;
+    this.fareClock -= dt;
+    if (this.fareClock > 0) return;
+    const spot = hailSpot(this);
+    if (!spot) {
+      this.fareClock = 4;
+      return;
+    }
+    this.placeHail(spot, pickPassenger(this.rng, this.lastFareId));
+    this.paintFareLine();
+  }
+
+  fareStatus() {
+    if (this.hail) return `招手 · ${this.hail.name}`;
+    if (this.fare?.phase === 'drop') return `夜班 · 送去${this.fare.dest.name}`;
+    return '';
+  }
+
+  paintFareLine() {
+    const extra = this.fareStatus();
+    const text = extra || this.objectiveSig || '';
+    this.objectiveShown = text;
+    this.ui.setObjective(text);
+  }
+
+  farePrompt() {
+    const here = this.focus();
+    if (this.hail && ridingFare(this.vehicle)) {
+      const d = Math.hypot(this.hail.x - here.x, this.hail.z - here.z);
+      if (d < 16) {
+        return Math.abs(this.vehicle.speed) < 12
+          ? `按 E 接${this.hail.name}`
+          : '刹住，乘客不敢上车';
+      }
+    }
+    if (this.fare?.phase === 'drop') {
+      const d = Math.hypot(this.fare.dest.x - here.x, this.fare.dest.z - here.z);
+      if (!ridingFare(this.vehicle)) return '回到车上，乘客还在';
+      if (d < 16) {
+        return Math.abs(this.vehicle.speed) < 9
+          ? `按 E 送到${this.fare.dest.name}`
+          : '慢一点再送客';
+      }
+      return `${this.fare.name}要去${this.fare.dest.name}`;
+    }
+    return '';
+  }
+
+  tryFare() {
+    const here = this.focus();
+    if (this.hail && ridingFare(this.vehicle)) {
+      const d = Math.hypot(this.hail.x - here.x, this.hail.z - here.z);
+      if (d < 8) {
+        if (Math.abs(this.vehicle.speed) >= 12) {
+          this.ui.toast('刹住，乘客不敢上车');
+          return true;
+        }
+        const hail = this.hail;
+        this.dismissHail();
+        this.fare = {
+          id: hail.id,
+          name: hail.name,
+          line: hail.line,
+          dest: hail.dest,
+          pay: hail.pay,
+          tip: hail.tip,
+          heat: hail.heat,
+          phase: 'drop',
+          fromX: here.x,
+          fromZ: here.z,
+        };
+        this.lastFareId = hail.id;
+        this.fareOut = 0;
+        this.ensureFareRings();
+        this.fareRing.visible = true;
+        this.fareRing.position.set(hail.dest.x, 0.16, hail.dest.z);
+        if (this.hailRing) this.hailRing.visible = false;
+        if (hail.heat) this.addWanted(hail.heat, '车上有跑路的人');
+        this.ui.toast(`${hail.name}上车了。${hail.line}`);
+        this.audio.success();
+        this.paintFareLine();
+        return true;
+      }
+    }
+    if (this.fare?.phase === 'drop' && ridingFare(this.vehicle)) {
+      const dest = this.fare.dest;
+      if (dist2(here.x, here.z, dest.x, dest.z) < 11 * 11) {
+        if (Math.abs(this.vehicle.speed) >= 9) {
+          this.ui.toast('慢一点，乘客下不了车');
+          return true;
+        }
+        const fare = this.fare;
+        const pay = farePay(fare, fare.fromX, fare.fromZ);
+        const tip = tipLabel(fare.tip);
+        this.fare = null;
+        this.fareOut = 0;
+        if (this.fareRing) this.fareRing.visible = false;
+        this.usd += pay;
+        if (tip.coin && tip.amount) {
+          const dec = tip.coin.dec ?? 2;
+          const factor = 10 ** dec;
+          const next = (this.bal[tip.coin.id] || 0) + tip.amount;
+          this.bal[tip.coin.id] = Math.round(next * factor) / factor;
+        }
+        this.rep += 12;
+        this.walletSig = '';
+        this.fareClock = 10;
+        this.audio.success();
+        const tipText = tip.amount ? `，小费 ${tip.amount} ${tip.name}` : '';
+        this.ui.toast(`送到${dest.name}。车费 ${fmtUsd(pay)}${tipText}`);
+        this.paintFareLine();
+        this.noteTrack('job', 1);
+        this.noteTrack('taxi', 1);
+        return true;
+      }
+    }
+    return false;
   }
 }
