@@ -618,24 +618,29 @@ export class Game {
     });
 
     this.beacon = new THREE.Group();
+    const glow = {
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    };
     const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.5, 7.2, 8, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xffc56a,
-        transparent: true,
-        opacity: 0.38,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
+      new THREE.CylinderGeometry(0.55, 1.15, 16, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffb15a, opacity: 0.42, ...glow }),
     );
-    shaft.position.y = 3.6;
+    shaft.position.y = 8;
+    const core = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.28, 16, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfff1c2, opacity: 0.7, ...glow }),
+    );
+    core.position.y = 8;
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(1.15, 0.055, 6, 18),
-      new THREE.MeshBasicMaterial({ color: 0xffd15a, transparent: true, opacity: 0.72, depthWrite: false }),
+      new THREE.TorusGeometry(1.7, 0.09, 6, 20),
+      new THREE.MeshBasicMaterial({ color: 0xffd15a, opacity: 0.85, transparent: true, depthWrite: false }),
     );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.12;
-    this.beacon.add(shaft, ring);
+    ring.position.y = 0.16;
+    this.beacon.add(shaft, core, ring);
     this.beacon.visible = false;
     this.scene.add(this.beacon);
     this.buildChevrons();
@@ -3880,9 +3885,12 @@ export class Game {
       angle: Math.atan2(goal.x - here.x, goal.z - here.z) - this.camYaw,
       dist,
     });
+    const pulse = 0.5 + Math.sin(this.time * 2.4) * 0.5;
     const shaft = this.beacon.children?.[0];
-    if (shaft?.material) shaft.material.opacity = 0.32 + Math.sin(this.time * 2.4) * 0.08;
-    const ring = this.beacon.children?.[1];
+    const core = this.beacon.children?.[1];
+    if (shaft?.material) shaft.material.opacity = 0.34 + pulse * 0.16;
+    if (core?.material) core.material.opacity = 0.55 + pulse * 0.25;
+    const ring = this.beacon.children?.[2];
     if (ring) ring.rotation.z = this.time * 0.5;
   }
 
@@ -4030,7 +4038,7 @@ export class Game {
     }
     if (this.routePoints?.length > 1) {
       ctx.strokeStyle = '#ffd15a';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.beginPath();
