@@ -44,6 +44,7 @@ export function createUI(root) {
       <div id="ticker" class="panel"><div class="track" id="ticker-track"></div></div>
       <div id="stars" class="panel"><div id="star-row"></div><small id="headline"></small></div>
       <div id="objective" class="panel"></div>
+      <div id="way" hidden><span id="way-arrow">▲</span><span id="way-dist"></span></div>
       <div id="race-hud"></div>
       <div id="wallet" class="panel"><button type="button" id="wallet-chip" aria-expanded="false">净值</button><div id="wallet-body"></div></div>
       <div id="minimap-wrap"><canvas id="minimap" width="180" height="180"></canvas></div>
@@ -267,6 +268,21 @@ export function createUI(root) {
     closeModal() {
       $('#modal').classList.remove('on');
       $('#modal-body').innerHTML = '';
+    },
+    setWaypoint(model) {
+      const el = $('#way');
+      if (!model || !(model.dist > 8)) {
+        el.hidden = true;
+        return;
+      }
+      el.hidden = false;
+      $('#way-arrow').style.transform = `rotate(${model.angle}rad)`;
+      const meters = Math.round(model.dist);
+      const label = meters >= 1000 ? `${(meters / 1000).toFixed(1)} km` : `${meters} m`;
+      if (el.dataset.dist !== label) {
+        el.dataset.dist = label;
+        $('#way-dist').textContent = label;
+      }
     },
     setObjective(text) {
       const el = $('#objective');

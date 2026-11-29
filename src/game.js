@@ -27,7 +27,7 @@ import {
 import { clearShockMults, getOrngMult, getPriceSource, getPrices, refreshPrices, setOrngMult, setShockMult, tickSimulated } from './prices.js';
 import { loadSave, writeSave } from './save.js';
 import { angNorm, clamp, dist2, fmtNum, fmtUsd, mulberry32 } from './util.js';
-import { ACTIVITIES, GUIDE, dailyFor, levelFromRep, routeOnRoads } from './citylife.js';
+import { ACTIVITIES, GUIDE, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
 import { CRASH_COINS, DROP_SPOTS, PUMP_SPOTS, readShocks, rollShock } from './shocks.js';
 import { formatRaceTime, readRaceBests, stepRacer, trackById } from './racing.js';
 import {
@@ -617,12 +617,28 @@ export class Game {
       this.coins.push(coin);
     });
 
-    this.beacon = new THREE.Mesh(
-      new THREE.ConeGeometry(0.7, 1.6, 8),
-      new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff6a00, emissiveIntensity: 0.6 }),
+    this.beacon = new THREE.Group();
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.5, 7.2, 8, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0xffc56a,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
     );
-    this.beacon.position.y = 2.4;
+    shaft.position.y = 3.6;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(1.15, 0.055, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffd15a, transparent: true, opacity: 0.72, depthWrite: false }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.12;
+    this.beacon.add(shaft, ring);
+    this.beacon.visible = false;
     this.scene.add(this.beacon);
+    this.buildChevrons();
     this.rings = GATES.map((gate) => {
       const mesh = new THREE.Mesh(
         new THREE.TorusGeometry(7, 0.25, 8, 24),
@@ -1611,11 +1627,7 @@ export class Game {
         }
       }
     }
-    this.beacon.visible = !!target;
-    if (target) {
-      this.beacon.position.set(target.x, (target.y || 0) + 2.6, target.z);
-      this.beacon.rotation.y = this.time;
-    }
+    this.placeBeacon(target);
     if (text !== this.objectiveSig) {
       this.objectiveSig = text;
       this.ui.setObjective(text);
@@ -2511,33 +2523,8 @@ export class Game {
     this.birds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.scene.add(this.birds);
     this.birdDummy = new THREE.Object3D();
-    const routeMax = 64;
-    const routeGeo = new THREE.BufferGeometry();
-    routeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(routeMax * 2 * 3), 3));
-    const routeIndex = [];
-    for (let i = 0; i < routeMax - 1; i += 1) {
-      const a = i * 2;
-      routeIndex.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-    routeGeo.setIndex(routeIndex);
-    this.route = new THREE.Mesh(
-      routeGeo,
-      new THREE.MeshBasicMaterial({
-        color: 0xffd15a,
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      }),
-    );
-    this.route.frustumCulled = false;
-    this.route.renderOrder = 2;
-    this.route.visible = false;
-    this.scene.add(this.route);
-    this.routeMax = routeMax;
     this.routeCount = 0;
+    this.routePoints = null;
     this.jobMarks = ACTIVITIES.map((job) => {
       const raceMark = job.kind === 'race';
       const mesh = new THREE.Mesh(
@@ -3502,9 +3489,7 @@ export class Game {
 
   showMarker(target, text) {
     if (target) {
-      this.beacon.visible = true;
-      this.beacon.position.set(target.x, (target.y || 0) + 2.6, target.z);
-      this.beacon.rotation.y = this.time;
+      this.placeBeacon(target);
       this.goal = target;
     }
     if (text && text !== this.objectiveSig) {
@@ -3808,41 +3793,97 @@ export class Game {
     return best;
   }
 
+  buildChevrons() {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([
+      0, 0.18, 0.72,
+      -0.36, 0.18, -0.42,
+      0.36, 0.18, -0.42,
+    ], 3));
+    geo.computeVertexNormals();
+    this.chevrons = [];
+    for (let i = 0; i < 8; i += 1) {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color: 0xffd15a,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }));
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.chevrons.push(mesh);
+    }
+  }
+
+  placeBeacon(target) {
+    if (!target) {
+      this.beacon.visible = false;
+      return;
+    }
+    this.beacon.visible = true;
+    this.beacon.position.set(target.x, target.y || 0, target.z);
+  }
+
+  hideChevrons() {
+    for (const mesh of this.chevrons || []) mesh.visible = false;
+  }
+
+  placeChevrons(points, here) {
+    const meshes = this.chevrons || [];
+    if (!this.vehicle || !points || points.length < 2) {
+      this.hideChevrons();
+      return;
+    }
+    const samples = sampleRoute(points, 13);
+    let n = 0;
+    for (const spot of samples) {
+      if (n >= meshes.length) break;
+      if (Math.hypot(spot.x - here.x, spot.z - here.z) < 9) continue;
+      const mesh = meshes[n];
+      mesh.visible = true;
+      mesh.position.set(spot.x, 0.16, spot.z);
+      mesh.rotation.set(0, spot.yaw, 0);
+      mesh.material.opacity = Math.max(0.14, 0.48 - n * 0.045);
+      n += 1;
+    }
+    for (let i = n; i < meshes.length; i += 1) meshes[i].visible = false;
+  }
+
   updateGps() {
-    if (!this.route || !this.beacon?.visible) {
-      if (this.route) this.route.visible = false;
+    const guided = this.beacon?.visible;
+    if (!guided) {
       this.routeCount = 0;
       this.routePoints = null;
+      this.hideChevrons();
+      this.ui.setWaypoint(null);
       return;
     }
     const here = this.focus();
-    const points = routeOnRoads(this.world.roads, here.x, here.z, this.beacon.position.x, this.beacon.position.z);
-    const attr = this.route.geometry.getAttribute('position');
-    const maxPts = this.routeMax || 64;
-    const n = Math.min(points.length, maxPts);
-    const half = 0.55;
-    for (let i = 0; i < n; i += 1) {
-      const prev = points[Math.max(0, i - 1)];
-      const next = points[Math.min(points.length - 1, i + 1)];
-      let dx = next.x - prev.x;
-      let dz = next.z - prev.z;
-      const len = Math.hypot(dx, dz) || 1;
-      dx /= len;
-      dz /= len;
-      attr.setXYZ(i * 2, points[i].x - dz * half, 0.42, points[i].z + dx * half);
-      attr.setXYZ(i * 2 + 1, points[i].x + dz * half, 0.42, points[i].z - dx * half);
+    const goal = this.beacon.position;
+    const moved = !this.gpsFrom
+      || Math.hypot(here.x - this.gpsFrom.x, here.z - this.gpsFrom.z) > 10
+      || Math.hypot(goal.x - (this.gpsGoal?.x || 0), goal.z - (this.gpsGoal?.z || 0)) > 3
+      || this.time - (this.gpsAt || 0) > 0.5;
+    if (moved && this.world?.roads) {
+      this.gpsAt = this.time;
+      this.gpsFrom = { x: here.x, z: here.z };
+      this.gpsGoal = { x: goal.x, z: goal.z };
+      this.routePoints = routeOnRoads(this.world.roads, here.x, here.z, goal.x, goal.z);
+      this.routeCount = this.routePoints.length;
     }
-    if (n > 0) {
-      for (let i = n; i < maxPts; i += 1) {
-        attr.copyAt(i * 2, attr, (n - 1) * 2);
-        attr.copyAt(i * 2 + 1, attr, (n - 1) * 2 + 1);
-      }
-    }
-    attr.needsUpdate = true;
-    this.route.geometry.setDrawRange(0, Math.max(0, (n - 1) * 6));
-    this.route.visible = n > 1;
-    this.routeCount = n;
-    this.routePoints = points;
+    this.placeChevrons(this.routePoints, here);
+    const dist = Math.hypot(goal.x - here.x, goal.z - here.z);
+    this.ui.setWaypoint({
+      angle: Math.atan2(goal.x - here.x, goal.z - here.z) - this.camYaw,
+      dist,
+    });
+    const shaft = this.beacon.children?.[0];
+    if (shaft?.material) shaft.material.opacity = 0.32 + Math.sin(this.time * 2.4) * 0.08;
+    const ring = this.beacon.children?.[1];
+    if (ring) ring.rotation.z = this.time * 0.5;
   }
 
   tryActivity() {
@@ -3987,9 +4028,11 @@ export class Game {
       ctx.lineTo(toX(seg.bx), toY(seg.bz));
       ctx.stroke();
     }
-    if (this.routePoints?.length) {
+    if (this.routePoints?.length > 1) {
       ctx.strokeStyle = '#ffd15a';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       ctx.beginPath();
       this.routePoints.forEach((p, i) => {
         const x = toX(p.x);
@@ -3997,6 +4040,14 @@ export class Game {
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
+      ctx.stroke();
+    } else if (this.beacon?.visible) {
+      const ang = Math.atan2(this.beacon.position.x - focus.x, this.beacon.position.z - focus.z);
+      ctx.strokeStyle = '#ffd15a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(w / 2, h / 2);
+      ctx.lineTo(w / 2 + Math.sin(ang) * 16, h / 2 + Math.cos(ang) * 16);
       ctx.stroke();
     }
     ctx.fillStyle = '#ff4fa3';
@@ -4677,11 +4728,7 @@ export class Game {
       this.finishStory(chapter);
       return;
     }
-    this.beacon.visible = !!target;
-    if (target) {
-      this.beacon.position.set(target.x, 2.6, target.z);
-      this.beacon.rotation.y = this.time;
-    }
+    this.placeBeacon(target);
     if (text !== this.objectiveSig) {
       this.objectiveSig = text;
       this.ui.setObjective(text);
