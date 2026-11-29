@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BILLBOARDS, KIOSKS, STREET_SIGNS } from './chain.js';
 import { PIERS, WORLD, inWater } from './config.js';
 import { mulberry32 } from './util.js';
 import { applyNight, initFacades, makeBuilding, trackGlow } from './facades.js';
@@ -571,16 +572,101 @@ export function buildWorld(scene, assets, quality = 'high') {
     pole.position.set(x, y / 2, z);
     root.add(board, pole);
   };
-  putSign('交易所', 'ORNG', 8, 64, Math.PI);
+  for (const board of BILLBOARDS) putSign(board.text, board.sub, board.x, board.z, board.yaw, board.y, board.w);
   putSign('车行', 'CARS', -46, 68, Math.PI);
   putSign('医院', 'HOSPITAL', 8, -138, 0);
-  putSign('汪言币', 'TO THE MOON', 18, 36, Math.PI, 8.5, 8);
+  putSign('喊单电台', '别全信', 18, 36, Math.PI, 8.5, 8);
   putSign('柜姐所', '充值一直开', -22, 34, 0, 7.2, 6.4);
   putSign('机场', 'AIRPORT', -360, -430, 0);
   putSign('港口', 'MARINA', -220, 220, -Math.PI / 2);
   putSign('ORNG', '海滩', 200, 230, Math.PI, 6, 7);
   putSign('地下赛', '霓虹环线', 116, 14, 0, 5.2, 6.2);
   putSign('海滩赛', '折返', -150, 210, Math.PI, 5.2, 6.2);
+
+  const bladeCanvas = (text) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#1a2430';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = '#3df0ff';
+    ctx.fillRect(0, 0, 8, 64);
+    ctx.fillStyle = '#fff6ea';
+    ctx.font = '700 32px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 132, 32);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  for (const sign of STREET_SIGNS) {
+    const tex = bladeCanvas(sign.text);
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 0.78),
+      trackGlow(new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        roughness: 0.45,
+        side: THREE.DoubleSide,
+      }), 0.4, 1.1),
+    );
+    board.position.set(sign.x, 3.15, sign.z);
+    board.rotation.y = sign.yaw;
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 3.15, 6),
+      new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.5, metalness: 0.35 }),
+    );
+    pole.position.set(sign.x, 1.5, sign.z);
+    root.add(board, pole);
+  }
+
+  const kioskMat = new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 0.55, metalness: 0.2 });
+  for (const kiosk of KIOSKS) {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(5.2, 11, 5.2), kioskMat);
+    body.position.y = 5.5;
+    body.castShadow = quality === 'high';
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#14080f';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillStyle = kiosk.color;
+    ctx.fillRect(0, 0, 256, 10);
+    ctx.fillStyle = '#fff6ea';
+    ctx.font = '700 42px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(kiosk.name, 128, 62);
+    ctx.fillStyle = kiosk.color;
+    ctx.font = '24px sans-serif';
+    ctx.fillText(kiosk.sub, 128, 100);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.2, 2.1),
+      trackGlow(new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        roughness: 0.4,
+      }), 0.55, 1.4),
+    );
+    face.position.set(0, 7.2, 2.66);
+    group.add(body, face);
+    group.position.set(kiosk.x, 0, kiosk.z);
+    root.add(group);
+    colliders.push({
+      minX: kiosk.x - 2.4,
+      maxX: kiosk.x + 2.4,
+      minZ: kiosk.z - 2.4,
+      maxZ: kiosk.z + 2.4,
+      tall: true,
+    });
+  }
 
   const blocked = (x, z, radius, mode) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;

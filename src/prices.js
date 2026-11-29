@@ -1,4 +1,4 @@
-import { BASE_PRICES } from './config.js';
+import { BASE_PRICES, COINS } from './config.js';
 
 const state = {
   live: { ...BASE_PRICES },
@@ -7,7 +7,16 @@ const state = {
   updatedAt: 0,
 };
 
-const shock = { BTC: 1, ETH: 1, SOL: 1, DOGE: 1, ORNG: 1 };
+const shock = Object.fromEntries(COINS.map((coin) => [coin.id, 1]));
+const history = Object.fromEntries(COINS.map((coin) => [coin.id, []]));
+
+for (const coin of COINS) {
+  let price = BASE_PRICES[coin.id] || 1;
+  for (let i = 0; i < 18; i += 1) {
+    price *= 1 + ((((i * 17) % 7) - 3) * 0.012);
+    history[coin.id].push(Math.max(0.00001, price));
+  }
+}
 
 export function setShockMult(id, mult) {
   if (!(id in shock)) return;
@@ -28,6 +37,7 @@ function drift(rng) {
   state.live = next;
   state.source = '模拟';
   state.updatedAt = Date.now();
+  noteHistory();
 }
 
 async function fromCoinGecko() {
@@ -72,13 +82,13 @@ async function fromCryptoCompare() {
 }
 
 export function getPrices() {
-  return {
-    BTC: state.live.BTC * shock.BTC,
-    ETH: state.live.ETH * shock.ETH,
-    SOL: state.live.SOL * shock.SOL,
-    DOGE: state.live.DOGE * shock.DOGE,
-    ORNG: state.live.ORNG * state.orngMult * shock.ORNG,
-  };
+  const out = {};
+  for (const coin of COINS) {
+    const live = state.live[coin.id] || 0;
+    const mult = shock[coin.id] ?? 1;
+    out[coin.id] = coin.id === 'ORNG' ? live * state.orngMult * mult : live * mult;
+  }
+  return out;
 }
 
 export function getPriceSource() {
@@ -87,6 +97,27 @@ export function getPriceSource() {
 
 export function setOrngMult(mult) {
   state.orngMult = mult;
+}
+
+export function nudgeCoin(id, factor) {
+  if (!(id in state.live)) return;
+  const n = Number(factor);
+  if (!Number.isFinite(n)) return;
+  state.live[id] = Math.max(0.00001, state.live[id] * Math.max(0.15, Math.min(6, n)));
+}
+
+export function getHistory(id) {
+  return history[id] ? history[id].slice() : [];
+}
+
+export function noteHistory() {
+  const prices = getPrices();
+  for (const coin of COINS) {
+    const row = history[coin.id];
+    if (!row) continue;
+    row.push(prices[coin.id]);
+    if (row.length > 32) row.shift();
+  }
 }
 
 export function getOrngMult() {

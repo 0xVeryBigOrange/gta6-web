@@ -1,4 +1,5 @@
 import { COINS, HEADLINES, MISSIONS } from './config.js';
+import { getHistory } from './prices.js';
 import { fmtNum, fmtUsd } from './util.js';
 
 function paintTurfMap(canvas, rows, player) {
@@ -36,6 +37,31 @@ function paintTurfMap(canvas, rows, player) {
   }
 }
 
+function paintKline(canvas, values, color) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width;
+  const h = canvas.height;
+  ctx.fillStyle = '#120a1c';
+  ctx.fillRect(0, 0, w, h);
+  if (!values?.length) return;
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (max - min < Math.abs(max) * 0.002) {
+    min *= 0.98;
+    max *= 1.02;
+  }
+  ctx.beginPath();
+  values.forEach((value, i) => {
+    const x = (i / Math.max(1, values.length - 1)) * (w - 12) + 6;
+    const y = h - 8 - ((value - min) / (max - min)) * (h - 16);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
 export function createUI(root) {
   root.innerHTML = `
     <canvas id="view"></canvas>
@@ -61,7 +87,7 @@ export function createUI(root) {
       <button id="btn-journal" type="button">日</button>
       <div id="who" class="panel"></div>
       <div id="toasts"></div>
-      <div id="rotate-hint" class="panel"><span>横过来玩更顺手</span><button type="button" id="rotate-dismiss">知道了</button></div>
+      <div id="rotate-hint" class="panel"><span>竖屏也能玩。横过来开车、看盘更顺手</span><button type="button" id="rotate-dismiss">知道了</button></div>
     </div>
     <div id="hurt"></div>
     <div id="title" class="overlay on">
@@ -109,7 +135,7 @@ export function createUI(root) {
           <li>船只能在海里和港口像样地开</li>
           <li>鼠标左键攻击。1 拳头，2 手枪，3 步枪，R 换弹</li>
           <li>E：交易所、任务、车行、房产，也可以和故事人物说话。地图上的粉标是地下赛，按 E 或互动键发车。色块是帮派地盘，走到敌旗按 E 宣战。城里会突然闪崩、空投或拉盘。第十章要踩点、拿切割器、开黄车搬机柜，星星灭了再进安全屋。M 任务，J 或「日」打开每日、成就和地盘，H 帮助，Esc 暂停，T 挥手</li>
-          <li>倒下会在橙子医院醒来。手机：左下摇杆移动，右半屏拖动环顾，右侧按钮开火。横屏更顺手</li>
+          <li>倒下会在橙子医院醒来。手机：左下摇杆移动，右半屏拖动环顾，右侧按钮开火、上车、交互。竖屏能玩，横屏看盘和开车更顺手</li>
         </ul>
         <p class="fine">打开菜单时城市时间会暂停。游客进度留在本地。登录后，净值、声望和故事章节会同步到排行榜。每日三单按新加坡时间零点刷新，成就记在同一份存档里。</p>
         <button class="primary" id="btn-help-close" type="button">知道了</button>
@@ -345,7 +371,8 @@ export function createUI(root) {
         return `<span class="${cls}">${coin.tick} $${fmtNum(price, coin.priceDec)}</span>`;
       }).join('   ·   ');
       const tag = shock?.label ? `    ·    ${shock.label}` : (hot ? '    ·    大橙子币拉盘中' : '');
-      const text = `${bits}    ·    行情 ${source}${tag}`;
+      const radio = HEADLINES[(headlineIdx + HEADLINES.length - 1) % HEADLINES.length];
+      const text = `${bits}    ·    行情 ${source}${tag}    ·    电台 ${radio}`;
       $('#ticker-track').innerHTML = `${text}　　${text}`;
     },
     setWallet(model) {
@@ -373,49 +400,243 @@ export function createUI(root) {
       const body = $('#modal-body');
       body.innerHTML = '';
       const h2 = document.createElement('h2');
-      h2.textContent = '橙子交易所';
+      h2.textContent = model.venue?.name || '币安娜';
       const sub = document.createElement('p');
       sub.className = 'fine source';
-      sub.textContent = `参考价来自 ${model.source}。大橙子币 ORNG 是游戏内模因币。买卖只改本地存档。`;
+      const fee = Math.round((model.venue?.fee || 0) * 1000) / 10;
+      sub.textContent = `${model.venue?.blurb || ''} 参考价来自 ${model.source}。手续费 ${fee}%。买卖只改本地存档。`;
       body.append(h2, sub);
+      const tabs = document.createElement('div');
+      tabs.className = 'ex-tabs';
+      for (const tab of [
+        ['spot', '现货'],
+        ['perp', '合约'],
+        ['cold', '充提'],
+        ['chart', '行情'],
+      ]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = tab[1];
+        if (model.tab === tab[0]) button.className = 'on';
+        button.onclick = () => api.onExTab?.(tab[0]);
+        tabs.append(button);
+      }
+      body.append(tabs);
       const amount = document.createElement('input');
       amount.type = 'number';
       amount.min = '0';
       amount.step = 'any';
-      amount.value = '1';
+      amount.value = model.amount ?? '1';
       amount.setAttribute('aria-label', '数量');
-      const label = document.createElement('div');
-      label.className = 'row';
-      const span = document.createElement('span');
-      span.textContent = '数量（枚）';
-      label.append(span, amount);
-      body.append(label);
-      for (const coin of COINS) {
-        const row = document.createElement('div');
-        row.className = 'row';
-        const left = document.createElement('div');
-        const name = document.createElement('div');
-        name.className = 'coin-name';
-        name.textContent = `${coin.name} ${coin.tick}`;
-        const meta = document.createElement('div');
-        meta.className = 'fine';
-        meta.textContent = `持有 ${fmtNum(model.bal[coin.id], coin.dec)} · $${fmtNum(model.prices[coin.id], coin.priceDec)}`;
-        left.append(name, meta);
-        const actions = document.createElement('div');
-        const buy = document.createElement('button');
-        buy.className = 'tiny';
-        buy.type = 'button';
-        buy.textContent = '买入';
-        const sell = document.createElement('button');
-        sell.className = 'tiny';
-        sell.type = 'button';
-        sell.textContent = '全部卖出';
-        buy.onclick = () => api.onTrade?.(coin.id, 'buy', Number(amount.value));
-        sell.onclick = () => api.onTrade?.(coin.id, 'sell', model.bal[coin.id]);
-        actions.append(buy, document.createTextNode(' '), sell);
-        row.append(left, actions);
-        body.append(row);
+      amount.addEventListener('change', () => api.onExAmount?.(amount.value));
+      const remember = () => api.onExAmount?.(amount.value);
+      if (model.tab === 'spot' || model.tab === 'cold') {
+        const label = document.createElement('div');
+        label.className = 'row';
+        const span = document.createElement('span');
+        span.textContent = '数量（枚，空着就是全部）';
+        label.append(span, amount);
+        body.append(label);
       }
+      if (model.tab === 'perp') {
+        const perp = model.perp;
+        if (!model.venue?.lev?.length) {
+          const note = document.createElement('p');
+          note.className = 'fine';
+          note.textContent = '这家所不做合约。去币安娜或币贝壳。';
+          body.append(note);
+        } else if (perp) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          const left = document.createElement('div');
+          const name = document.createElement('div');
+          name.className = 'coin-name';
+          name.textContent = `${perp.side === 'long' ? '做多' : '做空'} ${perp.coin} ${perp.lev}x`;
+          const meta = document.createElement('div');
+          meta.className = 'fine';
+          const pnl = perp.pnl || 0;
+          meta.textContent = `保证金 $${Math.round(perp.margin)} · 入场 $${fmtNum(perp.entry, 4)} · 浮动 ${pnl >= 0 ? '+' : ''}$${Math.round(pnl)}`;
+          left.append(name, meta);
+          const closePos = document.createElement('button');
+          closePos.className = 'tiny';
+          closePos.type = 'button';
+          closePos.textContent = '平仓';
+          closePos.onclick = () => api.onClosePerp?.();
+          row.append(left, closePos);
+          body.append(row);
+          const warn = document.createElement('p');
+          warn.className = 'fine';
+          warn.textContent = '浮亏接近保证金就会爆仓，保证金不退。';
+          body.append(warn);
+        } else {
+          const margin = document.createElement('input');
+          margin.type = 'number';
+          margin.min = '100';
+          margin.step = '50';
+          margin.value = model.margin ?? '400';
+          margin.setAttribute('aria-label', '保证金');
+          margin.addEventListener('change', () => api.onExMargin?.(margin.value));
+          const label = document.createElement('div');
+          label.className = 'row';
+          const span = document.createElement('span');
+          span.textContent = '保证金（美元）';
+          label.append(span, margin);
+          body.append(label);
+          const picks = document.createElement('div');
+          picks.className = 'ex-picks';
+          for (const coin of COINS) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = model.coin === coin.id ? 'on' : '';
+            button.textContent = coin.tick;
+            button.onclick = () => api.onExPick?.(coin.id);
+            picks.append(button);
+          }
+          body.append(picks);
+          const actions = document.createElement('div');
+          actions.className = 'ex-actions';
+          for (const side of [['long', '做多'], ['short', '做空']]) {
+            for (const lev of model.venue.lev) {
+              const button = document.createElement('button');
+              button.type = 'button';
+              button.className = 'tiny';
+              button.textContent = `${side[1]} ${lev}x`;
+              button.onclick = () => {
+                api.onExMargin?.(margin.value);
+                api.onPerp?.(side[0], lev);
+              };
+              actions.append(button);
+            }
+          }
+          body.append(actions);
+          const warn = document.createElement('p');
+          warn.className = 'fine';
+          warn.textContent = '价格反向大约走到 1/杠杆，仓位就会爆。';
+          body.append(warn);
+        }
+      } else if (model.tab === 'cold') {
+        const note = document.createElement('p');
+        note.className = 'fine';
+        note.textContent = '热钱包能买卖，也会在高通缉时被顺走。冷钱包只是保管，更安全。';
+        body.append(note);
+        for (const coin of COINS) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          const left = document.createElement('div');
+          const name = document.createElement('div');
+          name.className = 'coin-name';
+          name.style.color = coin.color;
+          name.textContent = coin.tick;
+          const meta = document.createElement('div');
+          meta.className = 'fine';
+          meta.textContent = `热 ${fmtNum(model.bal[coin.id] || 0, coin.dec)} · 冷 ${fmtNum(model.cold?.[coin.id] || 0, coin.dec)}`;
+          left.append(name, meta);
+          const actions = document.createElement('div');
+          actions.className = 'ex-actions';
+          const into = document.createElement('button');
+          into.className = 'tiny';
+          into.type = 'button';
+          into.textContent = '存冷';
+          into.onclick = () => {
+            remember();
+            api.onMoveCold?.(coin.id, 'cold');
+          };
+          const back = document.createElement('button');
+          back.className = 'tiny';
+          back.type = 'button';
+          back.textContent = '取热';
+          back.onclick = () => {
+            remember();
+            api.onMoveCold?.(coin.id, 'hot');
+          };
+          actions.append(into, back);
+          row.append(left, actions);
+          body.append(row);
+        }
+      } else if (model.tab === 'chart') {
+        const picks = document.createElement('div');
+        picks.className = 'ex-picks';
+        for (const coin of COINS) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = model.coin === coin.id ? 'on' : '';
+          button.textContent = coin.tick;
+          button.onclick = () => api.onExPick?.(coin.id);
+          picks.append(button);
+        }
+        body.append(picks);
+        const canvas = document.createElement('canvas');
+        canvas.className = 'kline';
+        canvas.width = 520;
+        canvas.height = 140;
+        body.append(canvas);
+        const coin = COINS.find((item) => item.id === model.coin) || COINS[0];
+        paintKline(canvas, getHistory(coin.id), coin.color);
+        const meta = document.createElement('p');
+        meta.className = 'fine';
+        meta.textContent = `${coin.name} 最近一段城里的价格。任务、喊单和你的大单都会把它推动。`;
+        body.append(meta);
+      } else {
+        for (const coin of COINS) {
+          const row = document.createElement('div');
+          row.className = 'row';
+          const left = document.createElement('div');
+          const name = document.createElement('div');
+          name.className = 'coin-name';
+          name.textContent = `${coin.name} ${coin.tick}`;
+          const meta = document.createElement('div');
+          meta.className = 'fine';
+          meta.textContent = `热钱包 ${fmtNum(model.bal[coin.id] || 0, coin.dec)} · $${fmtNum(model.prices[coin.id], coin.priceDec)}`;
+          left.append(name, meta);
+          const actions = document.createElement('div');
+          actions.className = 'ex-actions';
+          const buy = document.createElement('button');
+          buy.className = 'tiny';
+          buy.type = 'button';
+          buy.textContent = '买入';
+          const sell = document.createElement('button');
+          sell.className = 'tiny';
+          sell.type = 'button';
+          sell.textContent = '全部卖出';
+          buy.onclick = () => {
+            remember();
+            api.onTrade?.(coin.id, 'buy', Number(amount.value));
+          };
+          sell.onclick = () => api.onTrade?.(coin.id, 'sell', model.bal[coin.id] || 0);
+          actions.append(buy, sell);
+          row.append(left, actions);
+          body.append(row);
+        }
+      }
+      const close = document.createElement('button');
+      close.className = 'ghost';
+      close.type = 'button';
+      close.textContent = '离开';
+      close.style.marginTop = '12px';
+      close.onclick = () => api.onCloseModal?.();
+      body.append(close);
+      $('#modal').classList.add('on');
+    },
+    openKol(model) {
+      const body = $('#modal-body');
+      body.innerHTML = '';
+      const h2 = document.createElement('h2');
+      h2.textContent = '喊单电台';
+      const sub = document.createElement('p');
+      sub.className = 'fine';
+      sub.textContent = '点一个币，价格抬二十五秒。监管会记一星。冷却一分半。';
+      body.append(h2, sub);
+      const picks = document.createElement('div');
+      picks.className = 'ex-actions';
+      for (const coin of COINS) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tiny';
+        button.textContent = coin.tick;
+        button.onclick = () => api.onKol?.(coin.id);
+        picks.append(button);
+      }
+      body.append(picks);
       const close = document.createElement('button');
       close.className = 'ghost';
       close.type = 'button';

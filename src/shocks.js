@@ -14,7 +14,7 @@ export const PUMP_SPOTS = [
   { x: -20, z: 40, name: '出租车站' },
 ];
 
-export const CRASH_COINS = ['BTC', 'ETH', 'SOL', 'DOGE'];
+export const CRASH_COINS = ['BTC', 'ETH', 'SOL', 'DOGE', 'VICE', 'PEEL', 'JPEG'];
 
 function count(value) {
   const n = Number(value);

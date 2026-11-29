@@ -6,6 +6,11 @@ export const COINS = [
   { id: 'SOL', name: 'Solana', tick: 'SOL', dec: 2, priceDec: 2, color: '#c084fc' },
   { id: 'DOGE', name: '狗狗币', tick: 'DOGE', dec: 1, priceDec: 4, color: '#e7c15a' },
   { id: 'ORNG', name: '大橙子币', tick: 'ORNG', dec: 1, priceDec: 4, color: '#ff8a1e' },
+  { id: 'VICE', name: '维斯链', tick: 'VICE', dec: 1, priceDec: 2, color: '#3df0ff' },
+  { id: 'JUICE', name: '橙汁', tick: 'JUICE', dec: 1, priceDec: 2, color: '#7dffb3' },
+  { id: 'PEEL', name: '剥了', tick: 'PEEL', dec: 0, priceDec: 5, color: '#ff4fad' },
+  { id: 'JPEG', name: 'JPEG', tick: 'JPEG', dec: 2, priceDec: 2, color: '#d7b4ff' },
+  { id: 'HASH', name: '哈希', tick: 'HASH', dec: 1, priceDec: 3, color: '#ffe14a' },
 ];
 
 export const BASE_PRICES = {
@@ -14,11 +19,16 @@ export const BASE_PRICES = {
   SOL: 178,
   DOGE: 0.162,
   ORNG: 0.42,
+  VICE: 12.4,
+  JUICE: 1.8,
+  PEEL: 0.0042,
+  JPEG: 3.6,
+  HASH: 0.22,
 };
 
 export const STARTING = {
   usd: 2500,
-  bal: { BTC: 0.012, ETH: 0.25, SOL: 3, DOGE: 800, ORNG: 1200 },
+  bal: { BTC: 0.012, ETH: 0.25, SOL: 3, DOGE: 800, ORNG: 1200, VICE: 8, JUICE: 15, PEEL: 2000, JPEG: 1, HASH: 40 },
 };
 
 export const WORLD = {
@@ -148,6 +158,17 @@ export const HEADLINES = [
   '谣言：橙氏基金的流动性在后备箱里',
   '气象：霓虹日落会转夜，适合跑路',
   '街头：空头帮和矿工帮又在换旗',
+  '币安娜：现货和合约今晚都开着',
+  '欧意夜市：只收现货，滑点自己看着办',
+  '币贝壳播报：二十倍还在，爆仓不打招呼',
+  '冷柜所：热钱包又有人在街上被顺走',
+  '剥了发射台：十二秒，站不稳就归零',
+  '维斯链招聘：节点工资发币，不发现金',
+  '橙汁桥维护公告：维护的是被人黑过的那截',
+  'JPEG 馆：地板价是一种生活态度',
+  '哈希矿场：机器响，就说明还没关机',
+  '喊单电台：以下内容是广告，不是预言',
+  '监管突袭预告：星星多的时候别打开热钱包',
 ];
 
 export const SAVE_KEY = 'vice-chain-3d-save-v2';
