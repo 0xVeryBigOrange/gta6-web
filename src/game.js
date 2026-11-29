@@ -24,7 +24,28 @@ import {
   inWater,
   missionName,
 } from './config.js';
-import { clearShockMults, getOrngMult, getPriceSource, getPrices, refreshPrices, setOrngMult, setShockMult, tickSimulated } from './prices.js';
+import { clearShockMults, getOrngMult, getPriceSource, getPrices, noteHistory, nudgeCoin, refreshPrices, setOrngMult, setShockMult, tickSimulated } from './prices.js';
+import {
+  LIVERIES,
+  PROJECTS,
+  VENUES,
+  chainInteract,
+  chainMarker,
+  chainPrompt,
+  chainSave,
+  chainWorth,
+  closePerp,
+  emptyChain,
+  fillBal,
+  moveCold,
+  openPerp,
+  perpPnl,
+  readChain,
+  shoutCoin,
+  tickChain,
+  tradeImpact,
+  venueById,
+} from './chain.js';
 import { loadSave, writeSave } from './save.js';
 import { angNorm, clamp, dist2, fmtNum, fmtUsd, mulberry32 } from './util.js';
 import { ACTIVITIES, GUIDE, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
@@ -109,7 +130,15 @@ export class Game {
     this.ownedCars = new Set(['sedan']);
     this.ownedProps = new Set();
     this.usd = STARTING.usd;
-    this.bal = { ...STARTING.bal };
+    this.bal = fillBal(STARTING.bal);
+    this.chain = emptyChain();
+    this.venueId = 'biana';
+    this.exTab = 'spot';
+    this.exCoin = 'ORNG';
+    this.exAmount = '1';
+    this.exMargin = '400';
+    this.modalKind = '';
+    this.histTimer = 0;
     this.objectiveSig = '';
     this.walletSig = '';
     this.promptSig = '';
@@ -184,6 +213,34 @@ export class Game {
     this.ui.onToggleSound = () => this.ui.setSoundLabel(this.audio.toggle());
     this.ui.onOpenExchange = () => this.openModal('exchange');
     this.ui.onTrade = (id, side, amount) => this.trade(id, side, amount);
+    this.ui.onExTab = (tab) => {
+      this.exTab = tab;
+      this.refreshExchange();
+    };
+    this.ui.onExPick = (id) => {
+      this.exCoin = id;
+      this.refreshExchange();
+    };
+    this.ui.onExAmount = (value) => {
+      this.exAmount = value;
+    };
+    this.ui.onExMargin = (value) => {
+      this.exMargin = value;
+    };
+    this.ui.onPerp = (side, lev) => {
+      const msg = openPerp(this, side, lev);
+      if (msg) this.ui.toast(msg);
+      this.refreshExchange();
+    };
+    this.ui.onClosePerp = () => {
+      this.ui.toast(closePerp(this));
+      this.refreshExchange();
+    };
+    this.ui.onMoveCold = (id, dir) => {
+      this.ui.toast(moveCold(this, id, dir));
+      this.refreshExchange();
+    };
+    this.ui.onKol = (id) => shoutCoin(this, id);
     this.ui.onAcceptMission = (id) => this.acceptMission(id);
     this.ui.onAbandon = () => this.abandonMission();
     this.ui.onBuy = (id, pay) => this.buy(id, pay);
@@ -569,6 +626,7 @@ export class Game {
         if (obj.isMesh) obj.castShadow = false;
       });
       this.parkOnRoad(car);
+      if (i < LIVERIES.length) this.addRoofBanner(car, LIVERIES[i]);
       const seg = this.world.roads[car.seg % this.world.roads.length];
       const dx = seg.bx - seg.ax;
       const dz = seg.bz - seg.az;
@@ -827,6 +885,12 @@ export class Game {
       this.updateLife(dt);
       this.updateTurf(dt);
       this.updateShock(dt);
+      this.histTimer += dt;
+      if (this.histTimer > 1.5) {
+        this.histTimer = 0;
+        noteHistory();
+      }
+      tickChain(this, dt);
       this.updateGps();
       this.updateCoins();
       this.updateRemotes(dt);
@@ -1825,13 +1889,10 @@ export class Game {
   }
 
   updateHud(dt) {
-    const prices = getPrices();
-    const sig = `${this.usd.toFixed(0)}|${COINS.map((c) => this.bal[c.id].toFixed(4)).join(',')}|${getOrngMult()}`;
+    const sig = `${this.usd.toFixed(0)}|${COINS.map((c) => (this.bal[c.id] || 0).toFixed(4)).join(',')}|${getOrngMult()}|${this.chain?.jobs || 0}`;
     if (sig !== this.walletSig) {
       this.walletSig = sig;
-      let net = this.usd;
-      for (const coin of COINS) net += this.bal[coin.id] * prices[coin.id];
-      this.ui.setWallet({ usd: this.usd, bal: this.bal, net });
+      this.ui.setWallet({ usd: this.usd, bal: this.bal, net: this.netWorth() });
     }
     if (this.wanted !== this.starSig) {
       this.starSig = this.wanted;
@@ -1893,6 +1954,8 @@ export class Game {
     }
     const shockPrompt = this.shockPrompt();
     if (shockPrompt) bits.push(shockPrompt);
+    const chainLine = chainPrompt(this);
+    if (chainLine) bits.push(chainLine);
     if (this.mission?.id === 'story-raid') {
       if (this.mission.phase === 'gear' && this.vehicle) bits.push('先下车拿切割器');
       if (this.mission.phase === 'wheel') bits.push('按 F 上黄色 SUV');
@@ -1904,7 +1967,6 @@ export class Game {
 
   nearestSpot() {
     const spots = [
-      { ...SPOTS.exchange, prompt: '按 E 打开交易所' },
       { ...SPOTS.kiosk, prompt: '按 E 任务终端' },
       { ...SPOTS.dealer, prompt: '按 E 车行' },
       { ...SPOTS.safehouse, prompt: '按 E 在安全屋存档' },
@@ -1948,6 +2010,7 @@ export class Game {
     }
     if (this.tryStoryTalk()) return;
     if (this.storyInteract()) return;
+    if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
     if (this.tryTurf()) return;
@@ -2055,6 +2118,31 @@ export class Game {
     if (this.race) this.abortRace('下车了，这场作废');
   }
 
+  addRoofBanner(car, text) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#14080f';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.fillStyle = '#ff8a1e';
+    ctx.fillRect(0, 0, 256, 6);
+    ctx.fillStyle = '#fff6ea';
+    ctx.font = '700 36px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 36);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.7, 0.42),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true }),
+    );
+    board.position.set(0, 1.85, 0);
+    board.rotation.y = Math.PI;
+    car.mesh.add(board);
+  }
+
   teleport(x, z, y = null) {
     if (this.vehicle) {
       this.vehicle.x = x;
@@ -2080,15 +2168,18 @@ export class Game {
       this.ui.toast('数量不对');
       return;
     }
+    this.bal = fillBal(this.bal);
     const price = getPrices()[id];
+    const fee = venueById(this.venueId).fee || 0;
     if (side === 'buy') {
-      const cost = amount * price;
+      const cost = amount * price * (1 + fee);
       if (this.usd + 1e-6 < cost) {
         this.ui.toast('现金不够');
         return;
       }
       this.usd -= cost;
       this.bal[id] += amount;
+      nudgeCoin(id, 1 + tradeImpact(cost));
       this.ui.toast(`买入 ${fmtNum(amount, coin.dec)} ${id}`);
     } else {
       const qty = Math.min(amount, this.bal[id]);
@@ -2096,9 +2187,11 @@ export class Game {
         this.ui.toast('没有仓位');
         return;
       }
+      const payout = qty * price * (1 - fee);
       this.bal[id] -= qty;
-      this.usd += qty * price;
-      this.ui.toast(`卖出 ${fmtNum(qty, coin.dec)} ${id}，到账 ${fmtUsd(qty * price)}`);
+      this.usd += payout;
+      nudgeCoin(id, 1 - tradeImpact(payout));
+      this.ui.toast(`卖出 ${fmtNum(qty, coin.dec)} ${id}，到账 ${fmtUsd(payout)}`);
       if (this.mission?.id === 'pump' && this.mission.phase === 'sell' && id === 'ORNG' && qty >= 1000) {
         this.audio.buy();
         this.noteTrack('trade', 1);
@@ -2110,7 +2203,7 @@ export class Game {
     this.noteTrack('trade', 1);
     this.walletSig = '';
     this.save();
-    if (this.mode === 'modal') this.ui.openExchange(this.marketModel());
+    this.refreshExchange();
   }
 
   buy(id, payWith) {
@@ -2249,10 +2342,16 @@ export class Game {
     this.save();
   }
 
+  refreshExchange() {
+    if (this.mode === 'modal' && this.modalKind === 'exchange') this.ui.openExchange(this.marketModel());
+  }
+
   openModal(kind) {
     this.mode = 'modal';
+    this.modalKind = kind;
     this.input.exitLock();
     if (kind === 'exchange') this.ui.openExchange(this.marketModel());
+    if (kind === 'kol') this.ui.openKol({});
     if (kind === 'missions') {
       this.ui.openMissions({
         active: this.mission?.id || '',
@@ -2276,11 +2375,26 @@ export class Game {
 
   closeModal() {
     this.ui.closeModal();
+    this.modalKind = '';
     if (this.mode === 'modal') this.setMode('play');
   }
 
   marketModel() {
-    return { prices: getPrices(), bal: { ...this.bal }, usd: this.usd, source: getPriceSource() };
+    const prices = getPrices();
+    const perp = this.chain?.perp;
+    return {
+      prices,
+      bal: { ...fillBal(this.bal) },
+      cold: { ...(this.chain?.cold || {}) },
+      usd: this.usd,
+      source: getPriceSource(),
+      venue: venueById(this.venueId),
+      tab: this.exTab || 'spot',
+      coin: this.exCoin || 'ORNG',
+      amount: this.exAmount || '1',
+      margin: this.exMargin || '400',
+      perp: perp ? { ...perp, pnl: perpPnl(perp, prices[perp.coin]) } : null,
+    };
   }
 
   pushPrices() {
@@ -2299,7 +2413,7 @@ export class Game {
       this.audio.resume();
     } else if (mode === 'pause') {
       this.input.exitLock();
-      const net = COINS.reduce((sum, coin) => sum + this.bal[coin.id] * getPrices()[coin.id], this.usd);
+      const net = this.netWorth();
       const held = this.turf?.owned.size || 0;
       this.ui.showPause(`${this.displayName()} · 现金 ${fmtUsd(this.usd)} · 净值 ${fmtUsd(net)} · 声望 ${this.rep} · 地盘 ${held} · 故事 ${Math.min(this.storyChapter + 1, CHAPTERS.length)}/${CHAPTERS.length}`);
     } else if (mode === 'title') {
@@ -2356,7 +2470,8 @@ export class Game {
 
   applySave(data) {
     this.usd = data.usd;
-    this.bal = { ...data.bal };
+    this.bal = fillBal(data.bal);
+    this.chain = readChain(data.chain);
     this.ownedCars = new Set(data.ownedCars || ['sedan']);
     this.ownedProps = new Set(data.ownedProps || []);
     this.done = new Set(data.done || []);
@@ -2429,6 +2544,7 @@ export class Game {
       quests: this.progress?.quests || null,
       achievements: this.progress?.achievements || [],
       stats: this.progress?.stats || null,
+      chain: chainSave(this.chain),
       orngMult: getOrngMult(),
       hp: this.player.hp,
       armor: this.player.armor,
@@ -3272,10 +3388,10 @@ export class Game {
         life: 34,
         dur: 34,
         ticker: `${coin} 闪崩`,
-        label: `${coin} 闪崩 · 去交易所按 E 抄底`,
+        label: `${coin} 闪崩 · 去币安娜按 E 抄底`,
       };
       setShockMult(coin, 0.42);
-      this.ui.toast(`${coin} 闪崩，价格几乎腰斩。去交易所抄底`);
+      this.ui.toast(`${coin} 闪崩，价格几乎腰斩。去币安娜抄底`);
     } else if (next === 'pump') {
       const spot = at || PUMP_SPOTS[Math.floor(this.rng() * PUMP_SPOTS.length)];
       this.shock = {
@@ -3414,11 +3530,12 @@ export class Game {
     shock.taken = true;
     this.usd += 720;
     this.bal.ORNG += 400;
+    this.bal.PEEL = (this.bal.PEEL || 0) + 12000;
     this.shocks.claimed += 1;
     this.rep += 6;
     this.walletSig = '';
     this.audio.coin();
-    this.ui.toast('空投到手：+$720，ORNG +400');
+    this.ui.toast('空投到手：+$720，ORNG +400，剥了 +12000');
     this.noteTrack('drop', 1);
     this.endShock('claimed');
     return true;
@@ -3756,6 +3873,11 @@ export class Game {
       this.showMarker(step, step.text);
       return;
     }
+    const chainMark = chainMarker(this);
+    if (chainMark) {
+      this.showMarker(chainMark, chainMark.text);
+      return;
+    }
     if (!this.turfTold) {
       this.turfTold = true;
       this.ui.toast('小地图色块是地盘。走到敌对旗帜按 E 宣战');
@@ -4089,6 +4211,22 @@ export class Game {
       ctx.arc(toX(this.beacon.position.x), toY(this.beacon.position.z), 4, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.fillStyle = '#3df0ff';
+    for (const venue of VENUES) {
+      const x = toX(venue.x);
+      const y = toY(venue.z);
+      if (x < 3 || y < 3 || x > w - 3 || y > h - 3) continue;
+      ctx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    ctx.fillStyle = '#ff4fad';
+    for (const project of PROJECTS) {
+      const x = toX(project.x);
+      const y = toY(project.z);
+      if (x < 3 || y < 3 || x > w - 3 || y > h - 3) continue;
+      ctx.beginPath();
+      ctx.arc(x, y, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#ffd56a';
     for (const person of CAST) {
       ctx.beginPath();
@@ -4127,12 +4265,16 @@ export class Game {
   }
 
   netWorth() {
-    return COINS.reduce((sum, coin) => sum + (this.bal[coin.id] || 0) * (getPrices()[coin.id] || 0), this.usd);
+    const prices = getPrices();
+    const hot = COINS.reduce((sum, coin) => sum + (this.bal[coin.id] || 0) * (prices[coin.id] || 0), this.usd);
+    return hot + chainWorth(this.chain, prices);
   }
 
   resetProgress() {
     this.usd = STARTING.usd;
-    this.bal = { ...STARTING.bal };
+    this.bal = fillBal(STARTING.bal);
+    this.chain = emptyChain();
+    this.venueId = 'biana';
     this.ownedCars = new Set(['sedan']);
     this.ownedProps = new Set();
     this.done = new Set();
