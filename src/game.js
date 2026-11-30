@@ -181,6 +181,7 @@ export class Game {
     this.hailRing = null;
     this.objectiveShown = '';
     this.atmUse = 0;
+    this.photoUse = 0;
     this.eventTimer = 20;
     this.daily = null;
     this.progress = restoreProgress(null);
@@ -1967,6 +1968,8 @@ export class Game {
       const focus = this.focus();
       const meet = ACTIVITIES.find((job) => job.kind === 'race' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (meet) bits.push(`按 E 或互动键发车 · ${meet.name}`);
+      const photo = ACTIVITIES.find((job) => job.kind === 'photo' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
+      if (photo) bits.push('按 E 拍一张街景');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -3882,7 +3885,7 @@ export class Game {
       this.skiff.rotation.y = Math.PI / 2;
     }
     for (const mark of this.jobMarks || []) {
-      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race';
+      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race' && mark.job.kind !== 'photo';
       mark.mesh.visible = !done && Math.hypot(mark.job.x - here.x, mark.job.z - here.z) < 220;
       mark.mesh.rotation.y = this.time;
       mark.mesh.position.y = 2.1 + Math.sin(this.time * 2 + mark.job.x) * 0.15;
@@ -3953,7 +3956,7 @@ export class Game {
     let best = null;
     let bestD = Infinity;
     for (const job of ACTIVITIES) {
-      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race') continue;
+      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race' && job.kind !== 'photo') continue;
       const d = dist2(here.x, here.z, job.x, job.z);
       if (d < bestD) {
         bestD = d;
@@ -4080,6 +4083,20 @@ export class Game {
       }
       if (job.kind === 'race') {
         this.beginRace(job.track);
+        return true;
+      }
+      if (job.kind === 'photo') {
+        if (this.time < this.photoUse) {
+          this.ui.toast('这张还在洗');
+          return true;
+        }
+        this.photoUse = this.time + 20;
+        this.usd += 160;
+        this.rep += 6;
+        this.walletSig = '';
+        this.audio.success();
+        this.ui.toast('街拍一张，+$160');
+        this.noteTrack('photo', 1);
         return true;
       }
       if (job.kind === 'taxi') {

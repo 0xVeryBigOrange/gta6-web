@@ -17,6 +17,7 @@ export const ACTIVITIES = [
   { id: 'guns', kind: 'guns', name: '武器店', x: 112, z: 52, r: 4.2 },
   { id: 'clothes', kind: 'clothes', name: '服装店', x: -42, z: 86, r: 4.2 },
   { id: 'gallery', kind: 'gallery', name: 'NFT 画廊', x: 64, z: -96, r: 4.4 },
+  { id: 'photo-beach', kind: 'photo', name: '海滩街拍', x: 320, z: 280, r: 7 },
 ];
 
 const DAILY = [
