@@ -99,6 +99,22 @@ function paintFacade(style, plaster, anisotropy, w = 256, h = 512) {
       ctx.moveTo(x, wy + wh * 0.42);
       ctx.lineTo(x + ww, wy + wh * 0.42);
       ctx.stroke();
+      if ((f + k) % 3 === 0) {
+        ctx.fillStyle = 'rgba(255, 214, 170, 0.38)';
+        ctx.fillRect(x + 4 * sx, wy + 4 * sy, ww * 0.34, wh - 8 * sy);
+      }
+      if (k % 2 === 0 && f % 2 === 1) {
+        ctx.fillStyle = '#c9c3b4';
+        ctx.fillRect(x + ww + 3 * sx, wy + wh * 0.55, 8 * sx, 9 * sy);
+        ctx.fillStyle = '#8d887c';
+        ctx.fillRect(x + ww + 3 * sx, wy + wh * 0.55, 8 * sx, 2 * sy);
+      }
+      if (f % 2 === 0) {
+        ctx.fillStyle = style.trim;
+        ctx.globalAlpha = 0.85;
+        ctx.fillRect(x - 6 * sx, wy + wh + 1 * sy, ww + 12 * sx, 3 * sy);
+        ctx.globalAlpha = 1;
+      }
       if ((f * 5 + k * 3) % 4 !== 0) {
         eg.fillStyle = neons[(f + k) % neons.length];
         eg.fillRect(x + 4 * sx, wy + 4 * sy, ww - 8 * sx, wh - 8 * sy);
@@ -154,8 +170,17 @@ function paintRoof(anisotropy) {
 let styles = null;
 let roofTex = null;
 let anisotropy = 4;
+let plasterNor = null;
+let brickMap = null;
+let brickNor = null;
+let rich = true;
 
-export function initFacades(plasterImage, aniso = 4, quality = 'high') {
+export function initFacades(surfaces, aniso = 4, quality = 'high') {
+  const plasterImage = surfaces?.plaster?.image || null;
+  plasterNor = surfaces?.plasterNor || null;
+  brickMap = surfaces?.brick || null;
+  brickNor = surfaces?.brickNor || null;
+  rich = quality !== 'low';
   anisotropy = aniso;
   const w = quality === 'low' ? 256 : 320;
   const h = w * 2;
@@ -196,7 +221,60 @@ function wallMaterial(style, w, h) {
     metalness: 0.02,
     envMapIntensity: 0.4,
   });
+  if (plasterNor) {
+    const nor = plasterNor.clone();
+    nor.wrapS = THREE.RepeatWrapping;
+    nor.wrapT = THREE.RepeatWrapping;
+    nor.repeat.set(Math.max(2, w / 3.1), Math.max(2, h / 3.1));
+    nor.colorSpace = THREE.NoColorSpace;
+    nor.needsUpdate = true;
+    mat.normalMap = nor;
+    mat.normalScale = new THREE.Vector2(rich ? 0.62 : 0.35, rich ? 0.62 : 0.35);
+  }
   return trackGlow(mat, 0.08, 0.85);
+}
+
+function brickMaterial(w, h) {
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.22,
+  });
+  if (brickMap) {
+    const map = brickMap.clone();
+    map.wrapS = THREE.RepeatWrapping;
+    map.wrapT = THREE.RepeatWrapping;
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.repeat.set(Math.max(1, w / 4.2), Math.max(1, h / 2.4));
+    map.needsUpdate = true;
+    mat.map = map;
+  } else mat.color.set(0xc5c8ce);
+  if (brickNor) {
+    const nor = brickNor.clone();
+    nor.wrapS = THREE.RepeatWrapping;
+    nor.wrapT = THREE.RepeatWrapping;
+    nor.colorSpace = THREE.NoColorSpace;
+    nor.repeat.copy(mat.map?.repeat || new THREE.Vector2(Math.max(1, w / 4.2), Math.max(1, h / 2.4)));
+    nor.needsUpdate = true;
+    mat.normalMap = nor;
+    mat.normalScale = new THREE.Vector2(rich ? 0.85 : 0.45, rich ? 0.85 : 0.45);
+  }
+  return mat;
+}
+
+let shedGlass = null;
+function shedWindow() {
+  if (!shedGlass) {
+    shedGlass = trackGlow(new THREE.MeshStandardMaterial({
+      color: 0xb7d7ea,
+      emissive: 0xffb15a,
+      roughness: 0.18,
+      metalness: 0.45,
+      envMapIntensity: 0.7,
+    }), 0.25, 0.9);
+  }
+  return shedGlass;
 }
 
 function shopMaterial(style, w) {
@@ -267,6 +345,15 @@ export function makeBuilding(kind, rng) {
     const d = 12 + rng() * 4;
     const h = 32 + rng() * 22;
     addBox(group, w, h, d, h / 2, wallMaterial(style, w, h));
+    if (rich) {
+      const floors = Math.max(4, Math.floor(h / 4.2));
+      for (let i = 1; i < floors; i += 2) {
+        const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.12, 0.72), style.trim);
+        slab.position.set(0, (i + 0.15) * (h / floors), d / 2 + 0.28);
+        slab.castShadow = true;
+        group.add(slab);
+      }
+    }
     addBox(group, w * 0.68, h * 0.22, d * 0.68, h + h * 0.11, wallMaterial(style, w * 0.7, h * 0.22));
     addBox(group, w * 0.38, 2.4, d * 0.38, h + h * 0.22 + 1.3, style.trim);
     addBox(group, w + 0.5, 0.45, d + 0.5, h + 0.2, style.trim);
@@ -285,9 +372,14 @@ export function makeBuilding(kind, rng) {
     const w = 18 + rng() * 8;
     const d = 14 + rng() * 4;
     const h = 8 + rng() * 4;
-    const mat = wallMaterial(style, w, h);
-    mat.color.set('#c5c8ce');
-    addBox(group, w, h, d, h / 2, mat);
+    addBox(group, w, h, d, h / 2, brickMaterial(w, h));
+    if (rich) {
+      for (let i = 0; i < 3; i += 1) {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.95), shedWindow());
+        win.position.set(-w * 0.22 + i * (w * 0.22), h * 0.62, d / 2 + 0.06);
+        group.add(win);
+      }
+    }
     addBox(group, 1.4, h + 4, 1.4, (h + 4) / 2, style.trim);
     addBox(group, w, 0.35, d + 0.4, h + 0.1, style.roof);
   } else {

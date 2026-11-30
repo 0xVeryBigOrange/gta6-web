@@ -57,7 +57,7 @@ function distToSeg(x, z, seg) {
   return Math.hypot(x - px, z - pz);
 }
 
-function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff) {
+function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff, normalScale = 0.9) {
   const mat = new THREE.MeshStandardMaterial({
     color,
     roughness: rough,
@@ -73,9 +73,10 @@ function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff) {
   if (normal) {
     const tex = normal.clone();
     tex.repeat.set(repeatX, repeatY);
+    tex.colorSpace = THREE.NoColorSpace;
     tex.needsUpdate = true;
     mat.normalMap = tex;
-    mat.normalScale = new THREE.Vector2(0.65, 0.65);
+    mat.normalScale = new THREE.Vector2(normalScale, normalScale);
   }
   return mat;
 }
@@ -92,7 +93,7 @@ export function buildWorld(scene, assets, quality = 'high') {
   scene.add(root);
   const detail = quality === 'high' ? 380 : 140;
   const lite = quality !== 'high';
-  initFacades(assets.surfaces?.plaster?.image || null, quality === 'high' ? 8 : 4, quality);
+  initFacades(assets.surfaces || {}, quality === 'high' ? 8 : 4, quality);
 
   const chunkOf = (x, z) => {
     const cx = Math.floor(x / 140);
@@ -141,26 +142,26 @@ export function buildWorld(scene, assets, quality = 'high') {
   grass.receiveShadow = true;
   root.add(grass);
 
-  const district = (x, z, w, d, map, color, repeat) => {
+  const district = (x, z, w, d, map, color, repeat, normal = null) => {
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, d),
-      repeatMat(map, null, w / repeat, d / repeat, 0.92, color),
+      repeatMat(map, normal, w / repeat, d / repeat, 0.92, color, 0.7),
     );
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(x, 0.012, z);
     mesh.receiveShadow = true;
     root.add(mesh);
   };
-  district(0, 0, 420, 420, surf.concrete, 0x9aa0a6, 8);
+  district(0, 0, 420, 420, surf.concrete, 0x9aa0a6, 8, surf.concreteNor);
   district(380, 300, 560, 180, surf.sand, 0xfff6ea, 7);
-  district(-400, -400, 400, 260, surf.concrete, 0x8e939a, 10);
+  district(-400, -400, 400, 260, surf.concrete, 0x8e939a, 10, surf.concreteNor);
   district(390, 0, 320, 340, surf.grass, 0x67a85a, 8);
 
-  const roadMat = repeatMat(surf.asphalt, surf.asphaltNor, 1, 1, 0.92, 0xffffff);
+  const roadMat = repeatMat(surf.asphalt, surf.asphaltNor, 1, 1, 0.92, 0xffffff, lite ? 0.7 : 1.15);
   root.add(meshFrom(roadMat, (positions, normals, uvs) => {
     for (const seg of roads) pushRibbon(positions, normals, uvs, seg.ax, seg.az, seg.bx, seg.bz, seg.half, 0.03, 3.2);
   }));
-  const walkMat = repeatMat(surf.concrete, null, 1, 1, 0.88, 0xffffff);
+  const walkMat = repeatMat(surf.concrete, surf.concreteNor, 1, 1, 0.88, 0xffffff, lite ? 0.4 : 0.75);
   root.add(meshFrom(walkMat, (positions, normals, uvs) => {
     for (const seg of roads) {
       const dx = seg.bx - seg.ax;

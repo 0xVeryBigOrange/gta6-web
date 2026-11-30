@@ -63,8 +63,10 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
     next.metalness = 0;
   } else if (/skin|face/i.test(name)) {
     next.color.setHex(outfit.skin);
-    if (/face/i.test(name)) next.color.offsetHSL(0, 0.03, 0.05);
-    next.roughness = 0.58;
+    if (/face/i.test(name)) {
+      next.color.offsetHSL(0, 0.04, 0.06);
+      next.roughness = 0.42;
+    } else next.roughness = 0.62;
     next.metalness = 0;
   } else if (/^eye$/i.test(name) || name === 'Eye') {
     next.color.setHex(0x16324a);
@@ -73,8 +75,8 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
     next.roughness = 0.18;
   } else if (/hair|eyebrow|moustache/i.test(name)) {
     next.color.setHex(outfit.hair);
-    next.roughness = 0.4;
-    next.metalness = 0.06;
+    next.roughness = 0.32;
+    next.metalness = 0.14;
   } else if (/belt|shoe|feet/i.test(name) || /feet|shoe/i.test(mesh)) {
     next.color.setHex(0x1a1a1a);
     next.roughness = 0.48;
@@ -87,6 +89,10 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
   } else if (/shirt|vest|jacket/i.test(name)) {
     next.color.setHex(outfit.cloth);
     next.map = maps.cloth || null;
+    if (maps.clothNor) {
+      next.normalMap = maps.clothNor;
+      next.normalScale = new THREE.Vector2(0.45, 0.45);
+    }
     if (/vest/i.test(name)) next.color.multiplyScalar(0.82);
     next.roughness = 0.74;
     next.metalness = 0.02;
@@ -94,6 +100,10 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
     next.color.setHex(outfit.cloth);
     next.color.multiplyScalar(0.45);
     next.map = maps.cloth || null;
+    if (maps.clothNor) {
+      next.normalMap = maps.clothNor;
+      next.normalScale = new THREE.Vector2(0.35, 0.35);
+    }
     next.roughness = 0.62;
     next.metalness = 0.04;
   }
@@ -134,6 +144,89 @@ function paintRoot(root, shirt, maps = {}) {
     addTriplanarUv(obj.geometry);
     if (Array.isArray(obj.material)) obj.material = obj.material.map((m) => paintMaterial(m, shirt, obj.name, maps));
     else if (obj.material) obj.material = paintMaterial(obj.material, shirt, obj.name, maps);
+  });
+}
+
+const carMaps = new WeakMap();
+
+/** Kenney cars share one palette. Split it into paint, glass, and rubber so the sky reflects. */
+function carResponseMaps(source) {
+  const image = source?.image;
+  if (!image?.width || !image.height) return null;
+  if (carMaps.has(image)) return carMaps.get(image);
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0);
+  const src = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const roughC = document.createElement('canvas');
+  const metalC = document.createElement('canvas');
+  roughC.width = metalC.width = canvas.width;
+  roughC.height = metalC.height = canvas.height;
+  const rough = roughC.getContext('2d').createImageData(canvas.width, canvas.height);
+  const metal = metalC.getContext('2d').createImageData(canvas.width, canvas.height);
+  for (let i = 0; i < src.data.length; i += 4) {
+    const r = src.data[i];
+    const g = src.data[i + 1];
+    const b = src.data[i + 2];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const lum = (r + g + b) / 3;
+    const sat = max - min;
+    let roughness = 0.34;
+    let metalness = 0.62;
+    if (lum < 28) {
+      roughness = 0.94;
+      metalness = 0.02;
+    } else if (b > r + 18 && b > g + 8 && lum > 140 && sat < 90) {
+      roughness = 0.05;
+      metalness = 0.92;
+    } else if (sat < 22 && lum > 210) {
+      roughness = 0.16;
+      metalness = 0.88;
+    } else if (sat < 28 && lum < 110) {
+      roughness = 0.48;
+      metalness = 0.42;
+    }
+    const rv = Math.round(roughness * 255);
+    const mv = Math.round(metalness * 255);
+    rough.data[i] = rough.data[i + 1] = rough.data[i + 2] = rv;
+    metal.data[i] = metal.data[i + 1] = metal.data[i + 2] = mv;
+    rough.data[i + 3] = metal.data[i + 3] = 255;
+  }
+  roughC.getContext('2d').putImageData(rough, 0, 0);
+  metalC.getContext('2d').putImageData(metal, 0, 0);
+  const pack = {
+    rough: new THREE.CanvasTexture(roughC),
+    metal: new THREE.CanvasTexture(metalC),
+  };
+  for (const tex of [pack.rough, pack.metal]) {
+    tex.flipY = source.flipY;
+    tex.wrapS = source.wrapS;
+    tex.wrapT = source.wrapT;
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.needsUpdate = true;
+  }
+  carMaps.set(image, pack);
+  return pack;
+}
+
+function finishCar(root) {
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat?.map) continue;
+      const maps = carResponseMaps(mat.map);
+      if (!maps) continue;
+      mat.roughnessMap = maps.rough;
+      mat.metalnessMap = maps.metal;
+      mat.roughness = 1;
+      mat.metalness = 1;
+      if ('envMapIntensity' in mat) mat.envMapIntensity = 1.05;
+      mat.needsUpdate = true;
+    }
   });
 }
 
@@ -249,19 +342,28 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     }
   };
   onProgress?.('地面');
-  const [asphalt, asphaltNor, sand, concrete, grass, plaster, cloth, denim] = await Promise.all([
+  const [asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor, cloth, clothNor, denim] = await Promise.all([
     loadSurface(`${BASE}textures/asphalt.jpg`, THREE.SRGBColorSpace),
     loadSurface(`${BASE}textures/asphalt_nor.jpg`, THREE.NoColorSpace),
     loadSurface(`${BASE}textures/sand.jpg`, THREE.SRGBColorSpace),
     loadSurface(`${BASE}textures/concrete.jpg`, THREE.SRGBColorSpace),
+    loadSurface(`${BASE}textures/concrete_nor.jpg`, THREE.NoColorSpace),
     loadSurface(`${BASE}textures/grass.jpg`, THREE.SRGBColorSpace),
     loadSurface(`${BASE}textures/plaster.jpg`, THREE.SRGBColorSpace),
+    loadSurface(`${BASE}textures/plaster_nor.jpg`, THREE.NoColorSpace),
+    loadSurface(`${BASE}textures/brick.jpg`, THREE.SRGBColorSpace),
+    loadSurface(`${BASE}textures/brick_nor.jpg`, THREE.NoColorSpace),
     loadSurface(`${BASE}textures/cloth.jpg`, THREE.SRGBColorSpace),
+    loadSurface(`${BASE}textures/cloth_nor.jpg`, THREE.NoColorSpace),
     loadSurface(`${BASE}textures/denim.jpg`, THREE.SRGBColorSpace),
   ]);
   if (cloth) cloth.repeat.set(1, 1);
   if (denim) denim.repeat.set(1, 1);
-  const clothMaps = { cloth, denim };
+  if (clothNor) {
+    clothNor.wrapS = THREE.RepeatWrapping;
+    clothNor.wrapT = THREE.RepeatWrapping;
+  }
+  const clothMaps = { cloth, clothNor, denim };
 
   const people = {};
   for (const name of peopleFiles) {
@@ -276,6 +378,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   for (const name of carFiles) {
     const root = loaded[`car:${name}`].scene.clone(true);
     tuneStatic(root);
+    finishCar(root);
     const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
     groundCenter(root, { axis: 'z', value: length });
     cars[name] = root;
@@ -330,7 +433,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     people,
     cars,
     boat,
-    surfaces: { asphalt, asphaltNor, sand, concrete, grass, plaster },
+    surfaces: { asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor },
     clothMaps,
     palm,
     palmTall,
