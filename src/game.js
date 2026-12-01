@@ -80,6 +80,7 @@ import {
 } from './cloud.js';
 import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tintActor } from './story.js';
 import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
+import { LIQ_HOME, pickLiqStart } from './liq.js';
 
 const WEAPONS = {
   fist: { name: '拳头', dmg: 24, cd: 0.48, range: 2.3 },
@@ -182,6 +183,9 @@ export class Game {
     this.objectiveShown = '';
     this.atmUse = 0;
     this.photoUse = 0;
+    this.liq = null;
+    this.liqCar = null;
+    this.liqClock = 0;
     this.eventTimer = 20;
     this.daily = null;
     this.progress = restoreProgress(null);
@@ -329,6 +333,16 @@ export class Game {
       }),
       renderFrame: () => this.renderFrame(),
       spawnFare: () => this.debugSpawnFare(),
+      spawnLiq: () => this.beginLiq(),
+      liqState: () => ({
+        on: !!this.liq,
+        x: this.liqCar?.x ?? null,
+        z: this.liqCar?.z ?? null,
+        life: this.liq?.life ?? 0,
+        i: this.liq?.i ?? 0,
+        points: this.liq?.points?.length ?? 0,
+        liqs: this.progress?.stats?.liqs ?? 0,
+      }),
       fareState: () => ({
         hail: this.hail?.id || '',
         phase: this.fare?.phase || '',
@@ -905,6 +919,7 @@ export class Game {
       this.updateLife(dt);
       this.updateTurf(dt);
       this.updateShock(dt);
+      this.tickLiq(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -1970,6 +1985,8 @@ export class Game {
       if (meet) bits.push(`按 E 或互动键发车 · ${meet.name}`);
       const photo = ACTIVITIES.find((job) => job.kind === 'photo' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (photo) bits.push('按 E 拍一张街景');
+      const liqDesk = ACTIVITIES.find((job) => job.kind === 'liq' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
+      if (liqDesk && !this.liq) bits.push('按 E 接爆仓追缴');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -1990,6 +2007,8 @@ export class Game {
     if (chainLine) bits.push(chainLine);
     const fareLine = this.farePrompt();
     if (fareLine) bits.push(fareLine);
+    const liqLine = this.liqPrompt();
+    if (liqLine) bits.push(liqLine);
     if (this.mission?.id === 'story-raid') {
       if (this.mission.phase === 'gear' && this.vehicle) bits.push('先下车拿切割器');
       if (this.mission.phase === 'wheel') bits.push('按 F 上黄色 SUV');
@@ -2026,7 +2045,7 @@ export class Game {
     let bestD = Infinity;
     const here = this.focus();
     for (const v of this.vehicles) {
-      if (v === this.vehicle || v.ai) continue;
+      if (v === this.vehicle || v.ai || v.liqRun) continue;
       const reach = v.kind === 'plane' || v.kind === 'heli' ? 9 : v.kind === 'boat' ? 7 : 4.8;
       const d = Math.hypot(v.x - here.x, v.z - here.z);
       if (d < reach && d < bestD) {
@@ -2045,6 +2064,7 @@ export class Game {
     if (this.tryStoryTalk()) return;
     if (this.storyInteract()) return;
     if (this.tryFare()) return;
+    if (this.tryLiq()) return;
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
@@ -2527,6 +2547,7 @@ export class Game {
     this.turf = readTurf(data.turf);
     this.shocks = readShocks(data.shocks);
     this.endShock('quiet');
+    this.endLiq('quiet');
     this.war = null;
     this.raid = null;
     this.raidClock = 110;
@@ -3885,7 +3906,7 @@ export class Game {
       this.skiff.rotation.y = Math.PI / 2;
     }
     for (const mark of this.jobMarks || []) {
-      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race' && mark.job.kind !== 'photo';
+      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race' && mark.job.kind !== 'photo' && mark.job.kind !== 'liq';
       mark.mesh.visible = !done && Math.hypot(mark.job.x - here.x, mark.job.z - here.z) < 220;
       mark.mesh.rotation.y = this.time;
       mark.mesh.position.y = 2.1 + Math.sin(this.time * 2 + mark.job.x) * 0.15;
@@ -3956,7 +3977,7 @@ export class Game {
     let best = null;
     let bestD = Infinity;
     for (const job of ACTIVITIES) {
-      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race' && job.kind !== 'photo') continue;
+      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race' && job.kind !== 'photo' && job.kind !== 'liq') continue;
       const d = dist2(here.x, here.z, job.x, job.z);
       if (d < bestD) {
         bestD = d;
@@ -4083,6 +4104,10 @@ export class Game {
       }
       if (job.kind === 'race') {
         this.beginRace(job.track);
+        return true;
+      }
+      if (job.kind === 'liq') {
+        this.beginLiq();
         return true;
       }
       if (job.kind === 'photo') {
@@ -5347,5 +5372,176 @@ export class Game {
       }
     }
     return false;
+  }
+
+  beginLiq() {
+    if (this.liq) {
+      this.ui.toast('这辆爆仓车还在路上');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.time < this.liqClock) {
+      this.ui.toast(`清算所还在对账，${Math.ceil(this.liqClock - this.time)} 秒后再接`);
+      return false;
+    }
+    if (this.fare || this.hail) this.clearFare('这一单先放一放');
+    const here = this.focus();
+    let points = [];
+    let start = null;
+    for (let n = 0; n < 6 && points.length < 3; n += 1) {
+      start = pickLiqStart(this.rng, here);
+      points = routeOnRoads(this.world.roads, start.x, start.z, LIQ_HOME.x, LIQ_HOME.z);
+    }
+    if (!start || points.length < 3) {
+      this.ui.toast('这条路没通，过一会儿再接');
+      this.liqClock = this.time + 8;
+      return false;
+    }
+    const car = this.ensureLiqCar();
+    car.x = points[0].x;
+    car.z = points[0].z;
+    car.y = 0;
+    car.speed = 0;
+    car.yaw = Math.atan2(points[1].x - points[0].x, points[1].z - points[0].z);
+    car.liqRun = true;
+    car.mesh.visible = true;
+    const speed = this.quality === 'low' ? 12.5 : 15;
+    let length = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      length += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+    }
+    this.liq = {
+      points,
+      i: 1,
+      life: Math.max(26, Math.min(58, (length / speed) * 1.55)),
+      speed,
+      stuck: 0,
+    };
+    this.syncRide(car, 0);
+    this.ui.toast('爆仓车往币安娜开了。上车去截，别让交易所先平仓');
+    this.audio.resume();
+    return true;
+  }
+
+  ensureLiqCar() {
+    if (this.liqCar) return this.liqCar;
+    const car = this.makeVehicle('sport', 0, -520, 0, {});
+    car.mesh.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      obj.castShadow = false;
+      const mat = obj.material.clone();
+      mat.color = new THREE.Color(0xff4a3a);
+      if (mat.emissive) mat.emissive.setHex(0x3a0c10);
+      if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0.35;
+      obj.material = mat;
+    });
+    this.addRoofBanner(car, '爆仓');
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.15, 0.07, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0xff3355 }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16;
+    car.mesh.add(ring);
+    car.mesh.visible = false;
+    this.liqCar = car;
+    return car;
+  }
+
+  tickLiq(dt) {
+    if (!this.liq) return;
+    if (this.mission || this.race || this.war || this.raid) {
+      this.endLiq('quiet');
+      return;
+    }
+    const run = this.liq;
+    const car = this.liqCar;
+    if (!car) {
+      this.endLiq('quiet');
+      return;
+    }
+    run.life -= dt;
+    let guard = 0;
+    while (guard < 3 && run.i < run.points.length) {
+      const point = run.points[run.i];
+      if (Math.hypot(point.x - car.x, point.z - car.z) > 6) break;
+      run.i += 1;
+      guard += 1;
+    }
+    const home = Math.hypot(car.x - LIQ_HOME.x, car.z - LIQ_HOME.z);
+    if (home < LIQ_HOME.r || (run.i >= run.points.length && home < LIQ_HOME.r + 10)) {
+      this.endLiq('house');
+      return;
+    }
+    if (run.i >= run.points.length) run.i = run.points.length - 1;
+    if (run.life <= 0) {
+      this.endLiq('expire');
+      return;
+    }
+    const point = run.points[Math.min(run.i, run.points.length - 1)];
+    car.yaw = Math.atan2(point.x - car.x, point.z - car.z);
+    car.speed = run.speed;
+    const x0 = car.x;
+    const z0 = car.z;
+    this.moveRide(car, dt, 'car');
+    if (Math.hypot(car.x - x0, car.z - z0) < 0.12) run.stuck += dt;
+    else run.stuck = 0;
+    if (run.stuck > 0.7) {
+      run.stuck = 0;
+      run.i = Math.min(run.points.length, run.i + 1);
+    }
+    const secs = Math.max(1, Math.ceil(run.life));
+    const verb = this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动截下' : '按 E 截下';
+    this.showMarker({ x: car.x, z: car.z, name: '爆仓车' }, `爆仓车 ${secs}s · ${verb}`);
+  }
+
+  liqPrompt() {
+    if (!this.liq || !this.liqCar) return '';
+    const here = this.focus();
+    const reach = this.quality === 'low' ? 11 : 8.5;
+    if (Math.hypot(this.liqCar.x - here.x, this.liqCar.z - here.z) > reach) return '';
+    return this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动截下爆仓车' : '按 E 截下爆仓车';
+  }
+
+  tryLiq() {
+    if (!this.liq || !this.liqCar) return false;
+    const here = this.focus();
+    const reach = this.quality === 'low' ? 10 : 7.5;
+    if (Math.hypot(this.liqCar.x - here.x, this.liqCar.z - here.z) > reach) return false;
+    this.usd += 980;
+    this.bal.PEEL = Math.round((this.bal.PEEL || 0) + 8000);
+    this.rep += 10;
+    this.walletSig = '';
+    this.addWanted(1, '截下爆仓车');
+    this.audio.success();
+    this.ui.toast('截下爆仓车，+$980，剥了 +8000');
+    this.noteTrack('liq', 1);
+    this.noteTrack('job', 1);
+    this.endLiq('caught');
+    return true;
+  }
+
+  endLiq(why) {
+    this.liq = null;
+    if (this.liqCar) {
+      this.liqCar.liqRun = false;
+      this.liqCar.speed = 0;
+      this.liqCar.x = 0;
+      this.liqCar.z = -520;
+      this.liqCar.mesh.visible = false;
+    }
+    this.objectiveSig = '';
+    if (why === 'house') {
+      this.liqClock = this.time + 16;
+      this.ui.toast('交易所先把仓平了');
+    } else if (why === 'expire') {
+      this.liqClock = this.time + 16;
+      this.ui.toast('爆仓车溜了');
+    } else if (why === 'caught') {
+      this.liqClock = this.time + (this.quality === 'low' ? 18 : 22);
+    }
   }
 }
