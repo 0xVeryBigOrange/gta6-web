@@ -392,7 +392,7 @@ export class Game {
       canvas: this.ui.canvas,
       antialias: !lite,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: !lite,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -402,7 +402,7 @@ export class Game {
     this.useComposer = !lite;
     this.sun = new THREE.DirectionalLight(0xfff3df, lite ? 2.4 : 3.1);
     this.sun.castShadow = true;
-    const shadow = lite ? 512 : 2048;
+    const shadow = lite ? 256 : 2048;
     const span = lite ? 42 : 70;
     this.sun.shadow.mapSize.set(shadow, shadow);
     this.sun.shadow.camera.near = 1;
@@ -455,13 +455,18 @@ export class Game {
     });
     this.sky = new THREE.Mesh(skyGeo, skyMat);
     this.scene.add(this.sky);
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.34, 0.42, 0.84);
-    this.composer.addPass(this.bloom);
-    this.fxaa = new ShaderPass(FXAAShader);
-    this.composer.addPass(this.fxaa);
-    this.composer.addPass(new OutputPass());
+    this.composer = null;
+    this.bloom = null;
+    this.fxaa = null;
+    if (!lite) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.34, 0.42, 0.84);
+      this.composer.addPass(this.bloom);
+      this.fxaa = new ShaderPass(FXAAShader);
+      this.composer.addPass(this.fxaa);
+      this.composer.addPass(new OutputPass());
+    }
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => this.resize());
@@ -498,16 +503,20 @@ export class Game {
     const ratio = Math.min(window.devicePixelRatio || 1, cap);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(ratio);
-    this.composer.setSize(w, h);
-    const shadow = phone ? 512 : 2048;
+    if (this.composer) {
+      this.composer.setPixelRatio(ratio);
+      this.composer.setSize(w, h);
+    }
+    const shadow = phone ? 256 : 2048;
     if (this.sun.shadow.mapSize.x !== shadow) {
       this.sun.shadow.mapSize.set(shadow, shadow);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
-    this.bloom.strength = phone ? 0 : 0.34;
-    this.bloom.enabled = !phone;
+    if (this.bloom) {
+      this.bloom.strength = phone ? 0 : 0.34;
+      this.bloom.enabled = !phone;
+    }
     if (this.fxaa) {
       this.fxaa.enabled = !phone;
       this.fxaa.uniforms.resolution.value.set(1 / (w * ratio), 1 / (h * ratio));
@@ -812,6 +821,10 @@ export class Game {
 
   loop = (now) => {
     requestAnimationFrame(this.loop);
+    if (document.hidden) {
+      this.last = now;
+      return;
+    }
     const wall = Math.min(0.05, (now - this.last) / 1000 || 0);
     this.last = now;
     this.frameDt = wall;
@@ -1857,8 +1870,12 @@ export class Game {
       this.camDist = clamp(this.camDist + look.wheel * 0.55, minDist, 18);
     }
     const focus = this.focus();
+    if (phone && Math.abs(look.x) + Math.abs(look.y) > 2) this.lookHold = 0.6;
+    else if (this.lookHold) this.lookHold = Math.max(0, this.lookHold - wall);
     if (this.vehicle && this.mode === 'play') {
-      this.camYaw += angNorm(this.vehicle.yaw - this.camYaw) * Math.min(1, wall * 2.4);
+      const groundRide = this.vehicle.kind === 'car' || this.vehicle.kind === 'bike';
+      const rate = phone && groundRide && !(this.lookHold > 0) ? 7 : 2.4;
+      this.camYaw += angNorm(this.vehicle.yaw - this.camYaw) * Math.min(1, wall * rate);
     }
     if (!this.lookSmooth) this.lookSmooth = new THREE.Vector3(focus.x, focus.y, focus.z);
     const ease = 1 - Math.exp(-9 * Math.max(0.001, wall));

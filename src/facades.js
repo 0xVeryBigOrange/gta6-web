@@ -296,7 +296,7 @@ function shopMaterial(style, w) {
 function addBox(group, w, h, d, y, material) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   mesh.position.y = y;
-  mesh.castShadow = true;
+  mesh.castShadow = rich;
   mesh.receiveShadow = true;
   group.add(mesh);
   return mesh;
@@ -350,7 +350,7 @@ export function makeBuilding(kind, rng) {
       for (let i = 1; i < floors; i += 2) {
         const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.12, 0.72), style.trim);
         slab.position.set(0, (i + 0.15) * (h / floors), d / 2 + 0.28);
-        slab.castShadow = true;
+        slab.castShadow = rich;
         group.add(slab);
       }
     }
@@ -394,7 +394,7 @@ export function makeBuilding(kind, rng) {
     for (let i = 1; i < floors; i += 2) {
       const slab = new THREE.Mesh(new THREE.BoxGeometry(w * 0.96, 0.1, 0.65), style.trim);
       slab.position.set(0, 3.5 + i * 3.1, d / 2 + 0.2);
-      slab.castShadow = true;
+      slab.castShadow = rich;
       group.add(slab);
     }
     if (rng() > 0.4) addSign(group, style, w, 3.3 + h * 0.62, d / 2 + 0.28, rng);
@@ -425,7 +425,7 @@ function collapseBuilding(group) {
     const merged = mergeGeometries(geos, false);
     if (!merged) continue;
     const mesh = new THREE.Mesh(merged, material);
-    mesh.castShadow = true;
+    mesh.castShadow = rich;
     mesh.receiveShadow = true;
     for (const old of list) old.removeFromParent();
     group.add(mesh);
