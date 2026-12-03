@@ -81,6 +81,7 @@ import {
 import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tintActor } from './story.js';
 import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
 import { LIQ_HOME, pickLiqStart } from './liq.js';
+import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
 
 const WEAPONS = {
   fist: { name: '拳头', dmg: 24, cd: 0.48, range: 2.3 },
@@ -186,6 +187,10 @@ export class Game {
     this.liq = null;
     this.liqCar = null;
     this.liqClock = 0;
+    this.seed = null;
+    this.seedCar = null;
+    this.seedEscort = null;
+    this.seedClock = 0;
     this.eventTimer = 20;
     this.daily = null;
     this.progress = restoreProgress(null);
@@ -334,6 +339,16 @@ export class Game {
       renderFrame: () => this.renderFrame(),
       spawnFare: () => this.debugSpawnFare(),
       spawnLiq: () => this.beginLiq(),
+      spawnSeed: () => this.beginSeed(),
+      seedState: () => ({
+        on: !!this.seed,
+        phase: this.seed?.phase || '',
+        x: this.seedCar?.x ?? null,
+        z: this.seedCar?.z ?? null,
+        life: this.seed?.life ?? 0,
+        points: this.seed?.points?.length ?? 0,
+        seeds: this.progress?.stats?.seeds ?? 0,
+      }),
       liqState: () => ({
         on: !!this.liq,
         x: this.liqCar?.x ?? null,
@@ -933,6 +948,7 @@ export class Game {
       this.updateTurf(dt);
       this.updateShock(dt);
       this.tickLiq(dt);
+      this.tickSeed(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -2004,6 +2020,8 @@ export class Game {
       if (photo) bits.push('按 E 拍一张街景');
       const liqDesk = ACTIVITIES.find((job) => job.kind === 'liq' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (liqDesk && !this.liq) bits.push('按 E 接爆仓追缴');
+      const seedDesk = ACTIVITIES.find((job) => job.kind === 'seed' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
+      if (seedDesk && !this.seed) bits.push('按 E 接种子押运');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -2026,6 +2044,8 @@ export class Game {
     if (fareLine) bits.push(fareLine);
     const liqLine = this.liqPrompt();
     if (liqLine) bits.push(liqLine);
+    const seedLine = this.seedPrompt();
+    if (seedLine) bits.push(seedLine);
     if (this.mission?.id === 'story-raid') {
       if (this.mission.phase === 'gear' && this.vehicle) bits.push('先下车拿切割器');
       if (this.mission.phase === 'wheel') bits.push('按 F 上黄色 SUV');
@@ -2062,7 +2082,7 @@ export class Game {
     let bestD = Infinity;
     const here = this.focus();
     for (const v of this.vehicles) {
-      if (v === this.vehicle || v.ai || v.liqRun) continue;
+      if (v === this.vehicle || v.ai || v.liqRun || v.convoy) continue;
       const reach = v.kind === 'plane' || v.kind === 'heli' ? 9 : v.kind === 'boat' ? 7 : 4.8;
       const d = Math.hypot(v.x - here.x, v.z - here.z);
       if (d < reach && d < bestD) {
@@ -2081,6 +2101,7 @@ export class Game {
     if (this.tryStoryTalk()) return;
     if (this.storyInteract()) return;
     if (this.tryFare()) return;
+    if (this.trySeed()) return;
     if (this.tryLiq()) return;
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
@@ -2565,6 +2586,7 @@ export class Game {
     this.shocks = readShocks(data.shocks);
     this.endShock('quiet');
     this.endLiq('quiet');
+    this.endSeed('quiet');
     this.war = null;
     this.raid = null;
     this.raidClock = 110;
@@ -3923,7 +3945,7 @@ export class Game {
       this.skiff.rotation.y = Math.PI / 2;
     }
     for (const mark of this.jobMarks || []) {
-      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race' && mark.job.kind !== 'photo' && mark.job.kind !== 'liq';
+      const done = this.finishedJobs.has(mark.job.id) && mark.job.kind !== 'atm' && mark.job.kind !== 'guns' && mark.job.kind !== 'clothes' && mark.job.kind !== 'race' && mark.job.kind !== 'photo' && mark.job.kind !== 'liq' && mark.job.kind !== 'seed';
       mark.mesh.visible = !done && Math.hypot(mark.job.x - here.x, mark.job.z - here.z) < 220;
       mark.mesh.rotation.y = this.time;
       mark.mesh.position.y = 2.1 + Math.sin(this.time * 2 + mark.job.x) * 0.15;
@@ -3994,7 +4016,7 @@ export class Game {
     let best = null;
     let bestD = Infinity;
     for (const job of ACTIVITIES) {
-      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race' && job.kind !== 'photo' && job.kind !== 'liq') continue;
+      if (this.finishedJobs.has(job.id) && job.kind !== 'atm' && job.kind !== 'guns' && job.kind !== 'clothes' && job.kind !== 'stunt' && job.kind !== 'race' && job.kind !== 'photo' && job.kind !== 'liq' && job.kind !== 'seed') continue;
       const d = dist2(here.x, here.z, job.x, job.z);
       if (d < bestD) {
         bestD = d;
@@ -4125,6 +4147,10 @@ export class Game {
       }
       if (job.kind === 'liq') {
         this.beginLiq();
+        return true;
+      }
+      if (job.kind === 'seed') {
+        this.beginSeed();
         return true;
       }
       if (job.kind === 'photo') {
@@ -4315,6 +4341,15 @@ export class Game {
       ctx.fillStyle = '#3df0ff';
       ctx.beginPath();
       ctx.arc(toX(this.fare.dest.x), toY(this.fare.dest.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.seed?.phase === 'chase' && this.seedCar) {
+      ctx.fillStyle = '#d7b4ff';
+      ctx.fillRect(toX(this.seedCar.x) - 3, toY(this.seedCar.z) - 3, 6, 6);
+    } else if (this.seed?.phase === 'drop') {
+      ctx.fillStyle = '#7dffa6';
+      ctx.beginPath();
+      ctx.arc(toX(SEED_DROP.x), toY(SEED_DROP.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
     if (this.beacon?.visible) {
@@ -5396,6 +5431,10 @@ export class Game {
       this.ui.toast('这辆爆仓车还在路上');
       return false;
     }
+    if (this.seed) {
+      this.ui.toast('先把种子押运做完');
+      return false;
+    }
     if (this.mission || this.race || this.war || this.raid) {
       this.ui.toast('先把手头的事做完');
       return false;
@@ -5559,6 +5598,247 @@ export class Game {
       this.ui.toast('爆仓车溜了');
     } else if (why === 'caught') {
       this.liqClock = this.time + (this.quality === 'low' ? 18 : 22);
+    }
+  }
+
+  beginSeed() {
+    if (this.seed) {
+      this.ui.toast(this.seed.phase === 'drop' ? '短语还在你手上，先送回安全屋' : '种子车还在路上');
+      return false;
+    }
+    if (this.liq) {
+      this.ui.toast('先把爆仓车截了');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.time < this.seedClock) {
+      this.ui.toast(`押运还在换路线，${Math.ceil(this.seedClock - this.time)} 秒后再接`);
+      return false;
+    }
+    if (this.fare || this.hail) this.clearFare('这一单先放一放');
+    this.fareClock = 90;
+    const here = this.focus();
+    let points = [];
+    let start = null;
+    for (let n = 0; n < 6 && points.length < 4; n += 1) {
+      start = pickSeedStart(this.rng, here);
+      points = routeOnRoads(this.world.roads, start.x, start.z, SEED_RUN.x, SEED_RUN.z);
+    }
+    if (!start || points.length < 4) {
+      this.ui.toast('去机场的路没通，过一会儿再接');
+      this.seedClock = this.time + 8;
+      return false;
+    }
+    const cars = this.ensureSeedCars();
+    const lead = cars.lead;
+    lead.x = points[0].x;
+    lead.z = points[0].z;
+    lead.y = 0;
+    lead.speed = 0;
+    lead.yaw = Math.atan2(points[1].x - points[0].x, points[1].z - points[0].z);
+    lead.convoy = true;
+    lead.mesh.visible = true;
+    const speed = this.quality === 'low' ? 11 : 13.5;
+    let length = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      length += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+    }
+    this.seed = {
+      phase: 'chase',
+      points,
+      i: 1,
+      life: Math.max(32, Math.min(72, (length / speed) * 1.4)),
+      speed,
+      stuck: 0,
+    };
+    this.placeSeedEscort();
+    this.syncRide(lead, 0);
+    this.ui.toast('种子车往机场开了。截下短语，再送回安全屋');
+    this.audio.resume();
+    return true;
+  }
+
+  ensureSeedCars() {
+    if (this.seedCar && this.seedEscort) return { lead: this.seedCar, escort: this.seedEscort };
+    const paint = (car, color, banner) => {
+      car.mesh.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        obj.castShadow = false;
+        const mat = obj.material.clone();
+        mat.color = new THREE.Color(color);
+        if (mat.emissive) mat.emissive.setHex(0x140818);
+        if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0.28;
+        obj.material = mat;
+      });
+      this.addRoofBanner(car, banner);
+      car.convoy = true;
+      car.mesh.visible = false;
+    };
+    const lead = this.makeVehicle('suv', 40, -540, 0, {});
+    paint(lead, 0x241018, '种子');
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.3, 0.07, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0xd7b4ff }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16;
+    lead.mesh.add(ring);
+    const escort = this.makeVehicle('sedan', 20, -540, 0, {});
+    paint(escort, 0x14161c, '押运');
+    this.seedCar = lead;
+    this.seedEscort = escort;
+    return { lead, escort };
+  }
+
+  placeSeedEscort() {
+    const run = this.seed;
+    const escort = this.seedEscort;
+    if (!run || run.phase !== 'chase' || !escort) return;
+    const behind = Math.max(0, run.i - 3);
+    const point = run.points[behind];
+    const next = run.points[Math.min(run.points.length - 1, behind + 1)];
+    escort.x = point.x;
+    escort.z = point.z;
+    escort.y = 0;
+    escort.yaw = Math.atan2(next.x - point.x, next.z - point.z);
+    escort.convoy = true;
+    escort.mesh.visible = true;
+    this.syncRide(escort, 0);
+  }
+
+  tickSeed(dt) {
+    if (!this.seed) return;
+    if (this.mission || this.race || this.war || this.raid) {
+      this.endSeed('quiet');
+      return;
+    }
+    const run = this.seed;
+    run.life -= dt;
+    if (run.life <= 0) {
+      this.endSeed(run.phase === 'drop' ? 'late' : 'airport');
+      return;
+    }
+    if (run.phase === 'drop') {
+      const secs = Math.max(1, Math.ceil(run.life));
+      this.showMarker(SEED_DROP, `短语 ${secs}s · 送回安全屋`);
+      return;
+    }
+    const car = this.seedCar;
+    if (!car) {
+      this.endSeed('quiet');
+      return;
+    }
+    let guard = 0;
+    while (guard < 3 && run.i < run.points.length) {
+      const point = run.points[run.i];
+      if (Math.hypot(point.x - car.x, point.z - car.z) > 6) break;
+      run.i += 1;
+      guard += 1;
+    }
+    const home = Math.hypot(car.x - SEED_RUN.x, car.z - SEED_RUN.z);
+    if (home < SEED_RUN.r || (run.i >= run.points.length && home < SEED_RUN.r + 12)) {
+      this.endSeed('airport');
+      return;
+    }
+    if (run.i >= run.points.length) run.i = run.points.length - 1;
+    const point = run.points[Math.min(run.i, run.points.length - 1)];
+    car.yaw = Math.atan2(point.x - car.x, point.z - car.z);
+    car.speed = run.speed;
+    const x0 = car.x;
+    const z0 = car.z;
+    this.moveRide(car, dt, 'car');
+    if (Math.hypot(car.x - x0, car.z - z0) < 0.12) run.stuck += dt;
+    else run.stuck = 0;
+    if (run.stuck > 0.7) {
+      run.stuck = 0;
+      run.i = Math.min(run.points.length, run.i + 1);
+    }
+    this.placeSeedEscort();
+    const secs = Math.max(1, Math.ceil(run.life));
+    const verb = this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动截下' : '按 E 截下';
+    this.showMarker({ x: car.x, z: car.z, name: '种子车' }, `种子车 ${secs}s · ${verb}`);
+  }
+
+  seedPrompt() {
+    if (!this.seed) return '';
+    const here = this.focus();
+    const phone = this.layoutMode === 'port' || this.layoutMode === 'land';
+    if (this.seed.phase === 'drop') {
+      const reach = this.quality === 'low' ? 16 : 12;
+      if (Math.hypot(here.x - SEED_DROP.x, here.z - SEED_DROP.z) > reach) return '';
+      return phone ? '按互动把短语送进安全屋' : '按 E 把短语送进安全屋';
+    }
+    if (!this.seedCar) return '';
+    const reach = this.quality === 'low' ? 11 : 8.5;
+    if (Math.hypot(this.seedCar.x - here.x, this.seedCar.z - here.z) > reach) return '';
+    return phone ? '按互动截下种子短语' : '按 E 截下种子短语';
+  }
+
+  trySeed() {
+    if (!this.seed) return false;
+    const here = this.focus();
+    if (this.seed.phase === 'chase') {
+      if (!this.seedCar) return false;
+      const reach = this.quality === 'low' ? 10 : 7.5;
+      if (Math.hypot(this.seedCar.x - here.x, this.seedCar.z - here.z) > reach) return false;
+      this.seed.phase = 'drop';
+      this.seed.life = this.quality === 'low' ? 62 : 48;
+      this.hideSeedCars();
+      this.addWanted(2, '截下种子短语');
+      this.audio.success();
+      this.ui.toast('短语到手。两星。限时送回安全屋');
+      return true;
+    }
+    const reach = this.quality === 'low' ? 14 : 11;
+    if (Math.hypot(here.x - SEED_DROP.x, here.z - SEED_DROP.z) > reach) return false;
+    if (this.vehicle && Math.abs(this.vehicle.speed) > (this.quality === 'low' ? 16 : 11)) {
+      this.ui.toast('慢一点再交货');
+      return true;
+    }
+    this.usd += 1600;
+    this.bal.VICE = Math.round(((this.bal.VICE || 0) + 40) * 10) / 10;
+    this.rep += 14;
+    this.walletSig = '';
+    this.audio.success();
+    this.ui.toast('短语进了安全屋，+$1600，维斯链 +40');
+    this.noteTrack('seed', 1);
+    this.noteTrack('job', 1);
+    this.endSeed('caught');
+    return true;
+  }
+
+  hideSeedCars() {
+    for (const car of [this.seedCar, this.seedEscort]) {
+      if (!car) continue;
+      car.convoy = true;
+      car.speed = 0;
+      car.mesh.visible = false;
+    }
+    if (this.seedCar) {
+      this.seedCar.x = 40;
+      this.seedCar.z = -540;
+    }
+    if (this.seedEscort) {
+      this.seedEscort.x = 20;
+      this.seedEscort.z = -540;
+    }
+  }
+
+  endSeed(why) {
+    this.seed = null;
+    this.hideSeedCars();
+    this.objectiveSig = '';
+    if (why === 'airport') {
+      this.seedClock = this.time + 14;
+      this.ui.toast('种子车进了机场，短语飞走了');
+    } else if (why === 'late') {
+      this.seedClock = this.time + 14;
+      this.ui.toast('短语超时，安全屋不收了');
+    } else if (why === 'caught') {
+      this.seedClock = this.time + (this.quality === 'low' ? 20 : 26);
     }
   }
 }
