@@ -3,6 +3,7 @@ import { BILLBOARDS, KIOSKS, STREET_SIGNS } from './chain.js';
 import { PIERS, WORLD, inWater } from './config.js';
 import { mulberry32 } from './util.js';
 import { applyNight, initFacades, makeBuilding, trackGlow } from './facades.js';
+import { getPrices } from './prices.js';
 
 function pushRibbon(positions, normals, uvs, ax, az, bx, bz, half, y, tile) {
   const dx = bx - ax;
@@ -57,12 +58,12 @@ function distToSeg(x, z, seg) {
   return Math.hypot(x - px, z - pz);
 }
 
-function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff, normalScale = 0.9) {
+function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff, normalScale = 0.9, roughMap = null) {
   const mat = new THREE.MeshStandardMaterial({
     color,
     roughness: rough,
-    metalness: 0.03,
-    envMapIntensity: 0.35,
+    metalness: 0.04,
+    envMapIntensity: 0.42,
   });
   if (map) {
     const tex = map.clone();
@@ -78,7 +79,49 @@ function repeatMat(map, normal, repeatX, repeatY, rough, color = 0xffffff, norma
     mat.normalMap = tex;
     mat.normalScale = new THREE.Vector2(normalScale, normalScale);
   }
+  if (roughMap) {
+    const tex = roughMap.clone();
+    tex.repeat.set(repeatX, repeatY);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    mat.roughnessMap = tex;
+  }
   return mat;
+}
+
+function money(n) {
+  if (!Number.isFinite(n) || n <= 0) return '--';
+  if (n >= 10000) return `${(n / 1000).toFixed(1)}k`;
+  if (n >= 100) return String(Math.round(n));
+  if (n >= 1) return n.toFixed(2);
+  return n.toFixed(4);
+}
+
+function quoteLine(step) {
+  const p = getPrices();
+  if (step % 2 === 0) return `BTC ${money(p.BTC)}   ETH ${money(p.ETH)}   SOL ${money(p.SOL)}`;
+  return `ORNG ${money(p.ORNG)}   DOGE ${money(p.DOGE)}   VICE ${money(p.VICE)}`;
+}
+
+function paintTicker(ctx, name, line, accent) {
+  ctx.clearRect(0, 0, 512, 128);
+  ctx.fillStyle = '#090712';
+  ctx.fillRect(0, 0, 512, 128);
+  ctx.fillStyle = accent;
+  ctx.fillRect(0, 0, 512, 10);
+  ctx.fillRect(0, 118, 512, 10);
+  ctx.fillStyle = '#3df0ff';
+  ctx.fillRect(0, 10, 8, 108);
+  ctx.fillStyle = '#ffe7c2';
+  ctx.font = '700 34px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, 24, 44);
+  ctx.fillStyle = '#7ef6ff';
+  ctx.font = '26px sans-serif';
+  ctx.fillText(line, 24, 90);
 }
 
 export function buildWorld(scene, assets, quality = 'high') {
@@ -152,16 +195,19 @@ export function buildWorld(scene, assets, quality = 'high') {
     mesh.receiveShadow = true;
     root.add(mesh);
   };
-  district(0, 0, 420, 420, surf.concrete, 0x9aa0a6, 8, surf.concreteNor);
+  district(0, 0, 420, 420, surf.concrete, 0xf4f1ea, 6.5, surf.concreteNor);
   district(380, 300, 560, 180, surf.sand, 0xfff6ea, 7);
-  district(-400, -400, 400, 260, surf.concrete, 0x8e939a, 10, surf.concreteNor);
+  district(-400, -400, 400, 260, surf.concrete, 0xe7e2d8, 8, surf.concreteNor);
   district(390, 0, 320, 340, surf.grass, 0x67a85a, 8);
 
   const roadMat = repeatMat(surf.asphalt, surf.asphaltNor, 1, 1, 0.92, 0xffffff, lite ? 0.7 : 1.15);
   root.add(meshFrom(roadMat, (positions, normals, uvs) => {
     for (const seg of roads) pushRibbon(positions, normals, uvs, seg.ax, seg.az, seg.bx, seg.bz, seg.half, 0.03, 3.2);
   }));
-  const walkMat = repeatMat(surf.concrete, surf.concreteNor, 1, 1, 0.88, 0xffffff, lite ? 0.4 : 0.75);
+  const walkMat = repeatMat(
+    surf.concrete, surf.concreteNor, 1, 1,
+    surf.walkRough ? 0.96 : 0.88, 0xf7f4ee, lite ? 0.4 : 0.9, surf.walkRough || null,
+  );
   root.add(meshFrom(walkMat, (positions, normals, uvs) => {
     for (const seg of roads) {
       const dx = seg.bx - seg.ax;
@@ -345,7 +391,7 @@ export function buildWorld(scene, assets, quality = 'high') {
 
   const runway = new THREE.Mesh(
     new THREE.PlaneGeometry(340, 22),
-    repeatMat(surf.asphalt, surf.asphaltNor, 18, 2, 0.7, 0x9aa0a8),
+    repeatMat(surf.asphalt, surf.asphaltNor, 18, 2, 0.78, 0xd5d8de, lite ? 0.45 : 0.85),
   );
   runway.rotation.x = -Math.PI / 2;
   runway.position.set(-400, 0.06, -390);
@@ -669,6 +715,53 @@ export function buildWorld(scene, assets, quality = 'high') {
     });
   }
 
+  const tickers = [];
+  const marqueeAt = [
+    { name: '币安娜灯牌', x: 16, z: 66, yaw: Math.PI, y: 8.6, color: '#f2a900', hex: 0xf2a900 },
+    { name: '欧意夜市', x: 104, z: 70, yaw: Math.PI, y: 9.4, color: '#3df0ff', hex: 0x3df0ff },
+    { name: '币贝壳', x: -104, z: 16, yaw: 0.2, y: 8.8, color: '#ff4fad', hex: 0xff4fad },
+    { name: '冷柜所', x: 18, z: -104, yaw: 0, y: 8.6, color: '#8aa4ff', hex: 0x8aa4ff },
+  ];
+  for (const spec of marqueeAt.slice(0, lite ? 2 : marqueeAt.length)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    paintTicker(ctx, spec.name, quoteLine(0), spec.color);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = lite ? 1 : 4;
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.4, 1.85),
+      trackGlow(new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        roughness: 0.28,
+        metalness: 0.12,
+        side: THREE.DoubleSide,
+      }), 0.62, 1.55),
+    );
+    board.position.set(spec.x, spec.y, spec.z);
+    board.rotation.y = spec.yaw;
+    root.add(board);
+    if (!lite) {
+      const tube = new THREE.Mesh(
+        new THREE.BoxGeometry(7.7, 0.08, 0.08),
+        trackGlow(new THREE.MeshStandardMaterial({
+          color: spec.hex,
+          emissive: spec.hex,
+          roughness: 0.22,
+        }), 0.4, 2.3),
+      );
+      tube.position.set(spec.x, spec.y + 1.02, spec.z);
+      tube.rotation.y = spec.yaw;
+      root.add(tube);
+    }
+    tickers.push({ ctx, tex, name: spec.name, accent: spec.color });
+  }
+  let tickerAt = -10;
+
   const blocked = (x, z, radius, mode) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
     if (mode === 'fly') return false;
@@ -712,6 +805,15 @@ export function buildWorld(scene, assets, quality = 'high') {
           const on = i === phase;
           bulb.material.emissiveIntensity = on ? 2.4 : 0.03;
         });
+      }
+      const quoteEvery = lite ? 2.4 : 0.9;
+      if (tickers.length && time - tickerAt > quoteEvery) {
+        tickerAt = time;
+        const line = quoteLine(Math.floor(time / quoteEvery));
+        for (const board of tickers) {
+          paintTicker(board.ctx, board.name, line, board.accent);
+          board.tex.needsUpdate = true;
+        }
       }
       const moved = Math.hypot(px - lodX, pz - lodZ);
       if (lodAt >= 0 && moved < (lite ? 10 : 5) && time - lodAt < 0.45) return;

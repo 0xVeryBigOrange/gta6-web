@@ -59,9 +59,14 @@ function paintFacade(style, plaster, anisotropy, w = 256, h = 512) {
   ctx.fillStyle = style.wall;
   ctx.fillRect(0, 0, w, h);
   if (plaster) {
-    ctx.globalAlpha = 0.5;
-    ctx.drawImage(plaster, 0, 0, w, h);
-    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.globalAlpha = 0.62;
+    ctx.globalCompositeOperation = 'overlay';
+    const tw = Math.max(64, 150 * sx);
+    for (let y = 0; y < h; y += tw) {
+      for (let x = 0; x < w; x += tw) ctx.drawImage(plaster, x, y, tw + 1, tw + 1);
+    }
+    ctx.restore();
   }
   ctx.globalAlpha = 0.34;
   ctx.fillStyle = style.trim;
@@ -174,12 +179,20 @@ let plasterNor = null;
 let brickMap = null;
 let brickNor = null;
 let rich = true;
+let glassEmitTex = null;
+let glassNorTex = null;
+let glassRoughTex = null;
+let curtainMat = null;
 
 export function initFacades(surfaces, aniso = 4, quality = 'high') {
   const plasterImage = surfaces?.plaster?.image || null;
   plasterNor = surfaces?.plasterNor || null;
   brickMap = surfaces?.brick || null;
   brickNor = surfaces?.brickNor || null;
+  glassEmitTex = surfaces?.glassEmit || null;
+  glassNorTex = surfaces?.glassNor || null;
+  glassRoughTex = surfaces?.glassRough || null;
+  curtainMat = null;
   rich = quality !== 'low';
   anisotropy = aniso;
   const w = quality === 'low' ? 256 : 320;
@@ -229,9 +242,41 @@ function wallMaterial(style, w, h) {
     nor.colorSpace = THREE.NoColorSpace;
     nor.needsUpdate = true;
     mat.normalMap = nor;
-    mat.normalScale = new THREE.Vector2(rich ? 0.62 : 0.35, rich ? 0.62 : 0.35);
+    mat.normalScale = new THREE.Vector2(rich ? 0.72 : 0.35, rich ? 0.72 : 0.35);
   }
   return trackGlow(mat, 0.08, 0.85);
+}
+
+function curtainMaterial() {
+  if (!rich || !glassEmitTex) return null;
+  if (curtainMat) return curtainMat;
+  curtainMat = trackGlow(new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: glassEmitTex,
+    emissive: 0xffffff,
+    emissiveMap: glassEmitTex,
+    roughness: glassRoughTex ? 0.85 : 0.18,
+    metalness: 0.42,
+    envMapIntensity: 1.05,
+  }), 0.28, 1.15);
+  if (glassRoughTex) curtainMat.roughnessMap = glassRoughTex;
+  if (glassNorTex) {
+    curtainMat.normalMap = glassNorTex;
+    curtainMat.normalScale = new THREE.Vector2(0.38, 0.38);
+  }
+  return curtainMat;
+}
+
+function addCurtain(group, w, h, d, yCenter) {
+  const mat = curtainMaterial();
+  if (!mat) return;
+  const span = Math.min(w * 0.8, h * 0.64);
+  if (span < 4.5) return;
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(span, span), mat);
+  pane.position.set(0, yCenter, d / 2 + 0.04);
+  pane.castShadow = false;
+  pane.receiveShadow = false;
+  group.add(pane);
 }
 
 function brickMaterial(w, h) {
@@ -345,6 +390,7 @@ export function makeBuilding(kind, rng) {
     const d = 12 + rng() * 4;
     const h = 32 + rng() * 22;
     addBox(group, w, h, d, h / 2, wallMaterial(style, w, h));
+    addCurtain(group, w, h, d, h * 0.56);
     if (rich) {
       const floors = Math.max(4, Math.floor(h / 4.2));
       for (let i = 1; i < floors; i += 2) {
@@ -357,7 +403,7 @@ export function makeBuilding(kind, rng) {
     addBox(group, w * 0.68, h * 0.22, d * 0.68, h + h * 0.11, wallMaterial(style, w * 0.7, h * 0.22));
     addBox(group, w * 0.38, 2.4, d * 0.38, h + h * 0.22 + 1.3, style.trim);
     addBox(group, w + 0.5, 0.45, d + 0.5, h + 0.2, style.trim);
-    if (rng() > 0.35) addSign(group, style, w, h * 0.72, d / 2 + 0.08, rng);
+    if (rng() > 0.35) addSign(group, style, w, h * 0.72, d / 2 + 0.18, rng);
   } else if (kind === 'house') {
     const w = 11 + rng() * 3;
     const d = 9 + rng() * 2;
@@ -388,6 +434,7 @@ export function makeBuilding(kind, rng) {
     const h = 11 + rng() * 8;
     addBox(group, w + 0.4, 3.3, d + 0.4, 1.65, shopMaterial(style, w));
     addBox(group, w, h, d, 3.3 + h / 2, wallMaterial(style, w, h));
+    if (rng() > 0.5) addCurtain(group, w, h, d, 3.3 + h * 0.52);
     addBox(group, w + 0.8, 0.55, d + 0.8, 3.3 + h + 0.25, style.trim);
     addBox(group, w * 0.55, 1.4, d * 0.55, 3.3 + h + 1.15, style.trim);
     const floors = Math.floor(h / 3.2);

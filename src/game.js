@@ -10,7 +10,7 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { loadExtraPeople, loadGameAssets } from './assets.js';
 import { buildWorld } from './world.js';
-import { createActor, dressGang, dressPed, locomotion } from './actors.js';
+import { createActor, dressGang, dressPed, dressShades, locomotion } from './actors.js';
 import { buildBike, buildHeli, buildPlane, spinParts } from './rides.js';
 import {
   COINS,
@@ -2696,6 +2696,7 @@ export class Game {
     chain.rotation.x = Math.PI / 2;
     chain.position.set(0, 1.4, 0.1);
     actor.model.add(chain);
+    dressShades(actor);
     this.localTag = makeNameTag(this.displayName(), '#ff6a14');
     actor.model.add(this.localTag);
   }

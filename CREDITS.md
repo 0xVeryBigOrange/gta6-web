@@ -20,11 +20,12 @@
 
 Poly Haven，CC0。作者见各资产页。
 
-- 沥青 [asphalt_02](https://polyhaven.com/a/asphalt_02) 1K 漫反射和法线。
-- 人行道 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) 1K。
+- 沥青 [asphalt_02](https://polyhaven.com/a/asphalt_02) 1K 漫反射和法线。新路面改用 [asphalt_04](https://polyhaven.com/a/asphalt_04)（Sergej Majboroda 拍摄，Jenelle van Heerden 处理）的色图和法线，压成 JPEG。手机只下 512 色图，不用这张法线。
+- 人行道 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) 1K。新的人行道改用 [concrete_pavement](https://polyhaven.com/a/concrete_pavement)，Charlotte Baglioni，色图、法线和粗糙度，各压成 JPEG。手机只下 512 色图。
 - 沙滩 [coast_sand_01](https://polyhaven.com/a/coast_sand_01) 1K。
 - 草地 [forrest_ground_01](https://polyhaven.com/a/forrest_ground_01) 1K。
-- 楼立面底纹 [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) 1K，压成 768 JPEG。法线压成 512 JPEG，铺在窗贴图上，让墙面吃到阳光。
+- 楼立面底纹 [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) 1K，压成 768 JPEG。法线压成 512 JPEG，铺在窗贴图上，让墙面吃到阳光。桌面外墙改叠 [plastered_wall_05](https://polyhaven.com/a/plastered_wall_05)，Charlotte Baglioni，色图和法线压成 JPEG，用叠色铺在立面画布上。手机用 512 色图，不加这张法线。
+- 玻璃幕墙 [Facade 009](https://ambientcg.com/a/Facade009)，ambientCG，Lennart Demes，CC0。只用发光、粗糙和法线三张，压成 JPEG，贴在部分高楼正面。黑的地方不发光，夜里窗格会亮。手机不加载这三张。
 - 厂房砖墙 [brick_wall_001](https://polyhaven.com/a/brick_wall_001) 色图和法线，各压成 512 JPEG。Rob Tuytel。
 - 人行道法线仍用 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001)，压成 512 JPEG。
 - 服装布纹 [fabric_pattern_07](https://polyhaven.com/a/fabric_pattern_07) 1K 色图，去色后压成 512 JPEG，只保留织纹明暗，衣服颜色仍由角色配色相乘。织纹法线压成 256 JPEG，用在上衣。
@@ -35,7 +36,7 @@ Poly Haven，CC0。作者见各资产页。
 
 地盘旗帜、帮派绶带、行人帽子和背包是项目内用基础几何做的，没有新增外部模型，首屏仍只先加载男性角色。联机挥手时头顶多一个项目内画的手势，不另拉素材。
 
-交易所小楼、街牌、广告牌和车顶字也是项目内用基础几何和画布现画的，没有新的外部模型或贴图。币安娜、欧意夜市、币贝壳、冷柜所这些名字是游戏里的戏仿，不使用真实交易所商标。
+交易所小楼、街牌、广告牌和车顶字也是项目内用基础几何和画布现画的，没有新的外部模型或贴图。币安娜、欧意夜市、币贝壳、冷柜所门口多一块项目内画的行情灯牌，夜里更亮，行情用游戏里已有的价格。这些名字是游戏里的戏仿，不使用真实交易所商标。玩家眼镜也是项目内的小方块，没有换角色模型。
 
 ## 项目内制作
 

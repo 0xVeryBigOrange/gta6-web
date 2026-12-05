@@ -342,21 +342,46 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     }
   };
   onProgress?.('地面');
-  const [asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor, cloth, clothNor, denim] = await Promise.all([
-    loadSurface(`${BASE}textures/asphalt.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/asphalt_nor.jpg`, THREE.NoColorSpace),
-    loadSurface(`${BASE}textures/sand.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/concrete.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/concrete_nor.jpg`, THREE.NoColorSpace),
-    loadSurface(`${BASE}textures/grass.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/plaster.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/plaster_nor.jpg`, THREE.NoColorSpace),
-    loadSurface(`${BASE}textures/brick.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/brick_nor.jpg`, THREE.NoColorSpace),
-    loadSurface(`${BASE}textures/cloth.jpg`, THREE.SRGBColorSpace),
-    loadSurface(`${BASE}textures/cloth_nor.jpg`, THREE.NoColorSpace),
-    loadSurface(`${BASE}textures/denim.jpg`, THREE.SRGBColorSpace),
+  const low = quality === 'low';
+  const folder = `${BASE}textures/${low ? 'lite/' : ''}`;
+  const named = (file, colorSpace) => loadSurface(`${folder}${file}`, colorSpace);
+  const full = (file, colorSpace) => loadSurface(`${BASE}textures/${file}`, colorSpace);
+  const [road, roadNor, walk, walkNor, walkRough, stucco, stuccoNor, sand, grass, brick, brickNor, cloth, clothNor, denim, glassEmit, glassNor, glassRough] = await Promise.all([
+    named('road.jpg', THREE.SRGBColorSpace),
+    low ? null : named('road_nor.jpg', THREE.NoColorSpace),
+    named('walk.jpg', THREE.SRGBColorSpace),
+    low ? null : named('walk_nor.jpg', THREE.NoColorSpace),
+    low ? null : named('walk_rough.jpg', THREE.NoColorSpace),
+    named('stucco.jpg', THREE.SRGBColorSpace),
+    low ? null : named('stucco_nor.jpg', THREE.NoColorSpace),
+    full('sand.jpg', THREE.SRGBColorSpace),
+    full('grass.jpg', THREE.SRGBColorSpace),
+    full('brick.jpg', THREE.SRGBColorSpace),
+    full('brick_nor.jpg', THREE.NoColorSpace),
+    full('cloth.jpg', THREE.SRGBColorSpace),
+    full('cloth_nor.jpg', THREE.NoColorSpace),
+    full('denim.jpg', THREE.SRGBColorSpace),
+    low ? null : full('glass_emit.jpg', THREE.SRGBColorSpace),
+    low ? null : full('glass_nor.jpg', THREE.NoColorSpace),
+    low ? null : full('glass_rough.jpg', THREE.NoColorSpace),
   ]);
+  let asphalt = road;
+  let asphaltNor = roadNor;
+  let concrete = walk;
+  let concreteNor = walkNor;
+  let plaster = stucco;
+  let plasterNor = stuccoNor;
+  if (!asphalt) asphalt = await full('asphalt.jpg', THREE.SRGBColorSpace);
+  if (!low && !asphaltNor) asphaltNor = await full('asphalt_nor.jpg', THREE.NoColorSpace);
+  if (!concrete) concrete = await full('concrete.jpg', THREE.SRGBColorSpace);
+  if (!low && !concreteNor) concreteNor = await full('concrete_nor.jpg', THREE.NoColorSpace);
+  if (!plaster) plaster = await full('plaster.jpg', THREE.SRGBColorSpace);
+  if (!low && !plasterNor) plasterNor = await full('plaster_nor.jpg', THREE.NoColorSpace);
+  for (const tex of [glassEmit, glassNor, glassRough]) {
+    if (!tex) continue;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+  }
   if (cloth) cloth.repeat.set(1, 1);
   if (denim) denim.repeat.set(1, 1);
   if (clothNor) {
@@ -433,7 +458,10 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     people,
     cars,
     boat,
-    surfaces: { asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor },
+    surfaces: {
+      asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor,
+      walkRough, glassEmit, glassNor, glassRough,
+    },
     clothMaps,
     palm,
     palmTall,
