@@ -82,6 +82,7 @@ import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tint
 import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
 import { LIQ_HOME, pickLiqStart } from './liq.js';
 import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
+import { RUG_BUOY, RUG_DOCK, RUG_EDGE, pickRugStart } from './rug.js';
 
 const WEAPONS = {
   fist: { name: '拳头', dmg: 24, cd: 0.48, range: 2.3 },
@@ -191,6 +192,11 @@ export class Game {
     this.seedCar = null;
     this.seedEscort = null;
     this.seedClock = 0;
+    this.rug = null;
+    this.rugCar = null;
+    this.rugBoat = null;
+    this.rugRing = null;
+    this.rugClock = 0;
     this.eventTimer = 20;
     this.daily = null;
     this.progress = restoreProgress(null);
@@ -340,6 +346,7 @@ export class Game {
       spawnFare: () => this.debugSpawnFare(),
       spawnLiq: () => this.beginLiq(),
       spawnSeed: () => this.beginSeed(),
+      spawnRug: () => this.beginRug(),
       seedState: () => ({
         on: !!this.seed,
         phase: this.seed?.phase || '',
@@ -357,6 +364,18 @@ export class Game {
         i: this.liq?.i ?? 0,
         points: this.liq?.points?.length ?? 0,
         liqs: this.progress?.stats?.liqs ?? 0,
+      }),
+      rugState: () => ({
+        on: !!this.rug,
+        phase: this.rug?.phase || '',
+        x: this.rugCar?.x ?? null,
+        z: this.rugCar?.z ?? null,
+        bx: this.rugBoat?.x ?? null,
+        bz: this.rugBoat?.z ?? null,
+        life: this.rug?.life ?? 0,
+        points: this.rug?.points?.length ?? 0,
+        rugs: this.progress?.stats?.rugs ?? 0,
+        buoy: { x: RUG_BUOY.x, z: RUG_BUOY.z },
       }),
       fareState: () => ({
         hail: this.hail?.id || '',
@@ -949,6 +968,7 @@ export class Game {
       this.updateShock(dt);
       this.tickLiq(dt);
       this.tickSeed(dt);
+      this.tickRug(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -2022,6 +2042,8 @@ export class Game {
       if (liqDesk && !this.liq) bits.push('按 E 接爆仓追缴');
       const seedDesk = ACTIVITIES.find((job) => job.kind === 'seed' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (seedDesk && !this.seed) bits.push('按 E 接种子押运');
+      const rugDesk = ACTIVITIES.find((job) => job.kind === 'rug' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
+      if (rugDesk && !this.rug) bits.push('按 E 接跑路出海');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -2046,6 +2068,8 @@ export class Game {
     if (liqLine) bits.push(liqLine);
     const seedLine = this.seedPrompt();
     if (seedLine) bits.push(seedLine);
+    const rugLine = this.rugPrompt();
+    if (rugLine) bits.push(rugLine);
     if (this.mission?.id === 'story-raid') {
       if (this.mission.phase === 'gear' && this.vehicle) bits.push('先下车拿切割器');
       if (this.mission.phase === 'wheel') bits.push('按 F 上黄色 SUV');
@@ -2082,7 +2106,7 @@ export class Game {
     let bestD = Infinity;
     const here = this.focus();
     for (const v of this.vehicles) {
-      if (v === this.vehicle || v.ai || v.liqRun || v.convoy) continue;
+      if (v === this.vehicle || v.ai || v.liqRun || v.convoy || v.rugRun) continue;
       const reach = v.kind === 'plane' || v.kind === 'heli' ? 9 : v.kind === 'boat' ? 7 : 4.8;
       const d = Math.hypot(v.x - here.x, v.z - here.z);
       if (d < reach && d < bestD) {
@@ -2103,6 +2127,7 @@ export class Game {
     if (this.tryFare()) return;
     if (this.trySeed()) return;
     if (this.tryLiq()) return;
+    if (this.tryRug()) return;
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
@@ -2587,6 +2612,7 @@ export class Game {
     this.endShock('quiet');
     this.endLiq('quiet');
     this.endSeed('quiet');
+    this.endRug('quiet');
     this.war = null;
     this.raid = null;
     this.raidClock = 110;
@@ -3980,6 +4006,7 @@ export class Game {
       this.showMarker(step, step.text);
       return;
     }
+    if (this.paintRugMarker()) return;
     const chainMark = chainMarker(this);
     if (chainMark) {
       this.showMarker(chainMark, chainMark.text);
@@ -4152,6 +4179,10 @@ export class Game {
       }
       if (job.kind === 'seed') {
         this.beginSeed();
+        return true;
+      }
+      if (job.kind === 'rug') {
+        this.beginRug();
         return true;
       }
       if (job.kind === 'photo') {
@@ -4351,6 +4382,18 @@ export class Game {
       ctx.fillStyle = '#7dffa6';
       ctx.beginPath();
       ctx.arc(toX(SEED_DROP.x), toY(SEED_DROP.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.rug?.phase === 'drive' && this.rugCar) {
+      ctx.fillStyle = '#ffc14a';
+      ctx.fillRect(toX(this.rugCar.x) - 3, toY(this.rugCar.z) - 3, 6, 6);
+    } else if (this.rug?.phase === 'dock' && this.rugBoat) {
+      ctx.fillStyle = '#3df0ff';
+      ctx.fillRect(toX(this.rugBoat.x) - 3, toY(this.rugBoat.z) - 3, 6, 6);
+    } else if (this.rug?.phase === 'sea') {
+      ctx.fillStyle = '#3df0ff';
+      ctx.beginPath();
+      ctx.arc(toX(RUG_BUOY.x), toY(RUG_BUOY.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
     if (this.beacon?.visible) {
@@ -5427,6 +5470,305 @@ export class Game {
     return false;
   }
 
+  paintRugMarker() {
+    const run = this.rug;
+    if (!run) {
+      if (this.rugRing) this.rugRing.visible = false;
+      return false;
+    }
+    const secs = Math.max(1, Math.ceil(run.life));
+    if (run.phase === 'drive' && this.rugCar) {
+      const verb = this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动截下' : '按 E 截下';
+      this.showMarker({ x: this.rugCar.x, z: this.rugCar.z, name: '跑路车' }, `跑路车 ${secs}s · ${verb}`);
+    } else if (run.phase === 'dock' && this.rugBoat) {
+      this.showMarker({ x: this.rugBoat.x, z: this.rugBoat.z, name: '快艇' }, `去港口上黄色快艇 ${secs}s`);
+    } else if (run.phase === 'sea') {
+      this.showMarker(RUG_BUOY, `外海交接 ${secs}s · 开着快艇过去`);
+    }
+    if (this.rugRing) this.rugRing.visible = run.phase === 'sea';
+    return true;
+  }
+
+  beginRug() {
+    if (this.rug) {
+      const phase = this.rug.phase;
+      this.ui.toast(phase === 'sea' ? '账本还在你手上，先开到外海' : phase === 'dock' ? '先去港口上那艘黄色快艇' : '跑路车还在路上');
+      return false;
+    }
+    if (this.liq) {
+      this.ui.toast('先把爆仓车截了');
+      return false;
+    }
+    if (this.seed) {
+      this.ui.toast('先把种子押运做完');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.time < this.rugClock) {
+      this.ui.toast(`跑路的人还在换车，${Math.ceil(this.rugClock - this.time)} 秒后再接`);
+      return false;
+    }
+    if (this.vehicle && this.vehicle === this.rugBoat) {
+      this.ui.toast('先把快艇开回码头再接下一单');
+      return false;
+    }
+    if (this.fare || this.hail) this.clearFare('这一单先放一放');
+    const here = this.focus();
+    let points = [];
+    let start = null;
+    for (let n = 0; n < 6 && points.length < 3; n += 1) {
+      start = pickRugStart(this.rng, here);
+      points = routeOnRoads(this.world.roads, start.x, start.z, RUG_EDGE.x, RUG_EDGE.z);
+    }
+    if (!start || points.length < 3) {
+      this.ui.toast('去码头的路没通，过一会儿再接');
+      this.rugClock = this.time + 8;
+      return false;
+    }
+    const car = this.ensureRugCar();
+    car.x = points[0].x;
+    car.z = points[0].z;
+    car.y = 0;
+    car.speed = 0;
+    car.yaw = Math.atan2(points[1].x - points[0].x, points[1].z - points[0].z);
+    car.rugRun = true;
+    car.mesh.visible = true;
+    const speed = this.quality === 'low' ? 11 : 14;
+    let length = 0;
+    for (let i = 1; i < points.length; i += 1) {
+      length += Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z);
+    }
+    this.rug = {
+      phase: 'drive',
+      points,
+      i: 1,
+      life: Math.max(28, Math.min(64, (length / speed) * 1.6)),
+      speed,
+      stuck: 0,
+    };
+    this.syncRide(car, 0);
+    this.ui.toast('跑路车往码头路口开了。截下账本，再开快艇送到外海');
+    this.audio.resume();
+    return true;
+  }
+
+  ensureRugCar() {
+    if (this.rugCar) return this.rugCar;
+    const car = this.makeVehicle('sport', 30, -535, 0, {});
+    car.mesh.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      obj.castShadow = false;
+      const mat = obj.material.clone();
+      mat.color = new THREE.Color(0xffc14a);
+      if (mat.emissive) mat.emissive.setHex(0x4a3208);
+      if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0.35;
+      obj.material = mat;
+    });
+    this.addRoofBanner(car, '跑路');
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.15, 0.07, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffc14a }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.16;
+    car.mesh.add(ring);
+    car.rugRun = true;
+    car.mesh.visible = false;
+    this.rugCar = car;
+    return car;
+  }
+
+  ensureRugBoat() {
+    if (this.rugBoat) return this.rugBoat;
+    const boat = this.makeVehicle('boat', 80, -535, 0, {});
+    boat.mesh.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      obj.castShadow = false;
+      const mat = obj.material.clone();
+      mat.color = new THREE.Color(0xffc14a);
+      if (mat.emissive) mat.emissive.setHex(0x3a2a08);
+      if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0.25;
+      obj.material = mat;
+    });
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(2.4, 0.08, 6, 18),
+      new THREE.MeshBasicMaterial({ color: 0x3df0ff }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.2;
+    boat.mesh.add(ring);
+    boat.mesh.visible = false;
+    this.rugBoat = boat;
+    if (!this.rugRing) {
+      const drop = new THREE.Mesh(
+        new THREE.TorusGeometry(7.5, 0.18, 6, 28),
+        new THREE.MeshBasicMaterial({ color: 0x3df0ff }),
+      );
+      drop.rotation.x = Math.PI / 2;
+      drop.position.set(RUG_BUOY.x, 0.35, RUG_BUOY.z);
+      drop.visible = false;
+      this.scene.add(drop);
+      this.rugRing = drop;
+    }
+    return boat;
+  }
+
+  placeRugBoat() {
+    const boat = this.ensureRugBoat();
+    boat.x = RUG_DOCK.x;
+    boat.z = RUG_DOCK.z;
+    boat.y = 0.2;
+    boat.yaw = Math.atan2(RUG_BUOY.x - RUG_DOCK.x, RUG_BUOY.z - RUG_DOCK.z);
+    boat.speed = 0;
+    boat.hotwired = true;
+    boat.mesh.visible = true;
+    this.syncRide(boat, 0);
+  }
+
+  tickRug(dt) {
+    if (!this.rug) return;
+    if (this.mission || this.race || this.war || this.raid) {
+      this.endRug('quiet');
+      return;
+    }
+    const run = this.rug;
+    run.life -= dt;
+    if (run.phase === 'drive') {
+      const car = this.rugCar;
+      if (!car) {
+        this.endRug('quiet');
+        return;
+      }
+      let guard = 0;
+      while (guard < 3 && run.i < run.points.length) {
+        const point = run.points[run.i];
+        if (Math.hypot(point.x - car.x, point.z - car.z) > 6) break;
+        run.i += 1;
+        guard += 1;
+      }
+      const home = Math.hypot(car.x - RUG_EDGE.x, car.z - RUG_EDGE.z);
+      if (home < RUG_EDGE.r || (run.i >= run.points.length && home < RUG_EDGE.r + 8)) {
+        this.endRug('sailed');
+        return;
+      }
+      if (run.i >= run.points.length) run.i = run.points.length - 1;
+      if (run.life <= 0) {
+        this.endRug('expire');
+        return;
+      }
+      const point = run.points[Math.min(run.i, run.points.length - 1)];
+      car.yaw = Math.atan2(point.x - car.x, point.z - car.z);
+      car.speed = run.speed;
+      const x0 = car.x;
+      const z0 = car.z;
+      this.moveRide(car, dt, 'car');
+      if (Math.hypot(car.x - x0, car.z - z0) < 0.12) run.stuck += dt;
+      else run.stuck = 0;
+      if (run.stuck > 0.7) {
+        run.stuck = 0;
+        run.i = Math.min(run.points.length, run.i + 1);
+      }
+      return;
+    }
+    if (run.life <= 0) {
+      this.endRug('expire');
+      return;
+    }
+    if (run.phase === 'dock' && this.vehicle?.kind === 'boat') run.phase = 'sea';
+  }
+
+  rugPrompt() {
+    if (!this.rug) return '';
+    const here = this.focus();
+    const phone = this.layoutMode === 'port' || this.layoutMode === 'land';
+    if (this.rug.phase === 'drive' && this.rugCar) {
+      const reach = this.quality === 'low' ? 12 : 9;
+      if (Math.hypot(this.rugCar.x - here.x, this.rugCar.z - here.z) > reach) return '';
+      return phone ? '按互动截下跑路车' : '按 E 截下跑路车';
+    }
+    if (this.rug.phase === 'dock' && this.rugBoat) {
+      const reach = this.quality === 'low' ? 16 : 11;
+      if (Math.hypot(this.rugBoat.x - here.x, this.rugBoat.z - here.z) > reach) return '';
+      return phone ? '按上车键上黄色快艇' : '按 F 上黄色快艇';
+    }
+    if (this.rug.phase === 'sea') {
+      const reach = this.quality === 'low' ? 26 : 18;
+      if (Math.hypot(RUG_BUOY.x - here.x, RUG_BUOY.z - here.z) > reach) return '';
+      if (this.vehicle?.kind !== 'boat') return '外海交接要开着快艇';
+      return phone ? '按互动交出账本' : '按 E 交出账本';
+    }
+    return '';
+  }
+
+  tryRug() {
+    if (!this.rug) return false;
+    const here = this.focus();
+    if (this.rug.phase === 'drive' && this.rugCar) {
+      const reach = this.quality === 'low' ? 11 : 8;
+      if (Math.hypot(this.rugCar.x - here.x, this.rugCar.z - here.z) > reach) return false;
+      this.rug.phase = 'dock';
+      this.rug.life = this.quality === 'low' ? 140 : 100;
+      this.rugCar.speed = 0;
+      this.rugCar.x = 30;
+      this.rugCar.z = -535;
+      this.rugCar.mesh.visible = false;
+      this.placeRugBoat();
+      this.audio.success();
+      this.ui.toast('账本在你手上。去港口上黄色快艇，开到外海交接');
+      this.objectiveSig = '';
+      return true;
+    }
+    if (this.rug.phase !== 'sea') return false;
+    const reach = this.quality === 'low' ? 24 : 16;
+    if (Math.hypot(RUG_BUOY.x - here.x, RUG_BUOY.z - here.z) > reach) return false;
+    if (this.vehicle?.kind !== 'boat') {
+      this.ui.toast('外海交接要开着快艇');
+      return true;
+    }
+    this.usd += 1400;
+    this.bal.PEEL = Math.round((this.bal.PEEL || 0) + 15000);
+    this.rep += 16;
+    this.walletSig = '';
+    this.addWanted(2, '截下跑路账本');
+    this.audio.success();
+    this.ui.toast('账本交到外海。+$1,400，剥了 +15000');
+    this.noteTrack('rug', 1);
+    this.noteTrack('job', 1);
+    this.endRug('caught');
+    return true;
+  }
+
+  endRug(why) {
+    const riding = this.vehicle && this.vehicle === this.rugBoat;
+    this.rug = null;
+    if (this.rugCar) {
+      this.rugCar.speed = 0;
+      this.rugCar.x = 30;
+      this.rugCar.z = -535;
+      this.rugCar.mesh.visible = false;
+    }
+    if (this.rugBoat && !riding) {
+      this.rugBoat.speed = 0;
+      this.rugBoat.x = 80;
+      this.rugBoat.z = -535;
+      this.rugBoat.mesh.visible = false;
+    }
+    if (this.rugRing) this.rugRing.visible = false;
+    this.objectiveSig = '';
+    if (why === 'sailed') {
+      this.rugClock = this.time + 16;
+      this.ui.toast('人已经上船，账本带出海了');
+    } else if (why === 'expire') {
+      this.rugClock = this.time + 16;
+      this.ui.toast('外海的人等不及，账本被追回去了');
+    } else if (why === 'caught') {
+      this.rugClock = this.time + (this.quality === 'low' ? 16 : 22);
+    }
+  }
+
   beginLiq() {
     if (this.liq) {
       this.ui.toast('这辆爆仓车还在路上');
@@ -5434,6 +5776,10 @@ export class Game {
     }
     if (this.seed) {
       this.ui.toast('先把种子押运做完');
+      return false;
+    }
+    if (this.rug) {
+      this.ui.toast('先把跑路账本处理完');
       return false;
     }
     if (this.mission || this.race || this.war || this.raid) {
@@ -5609,6 +5955,10 @@ export class Game {
     }
     if (this.liq) {
       this.ui.toast('先把爆仓车截了');
+      return false;
+    }
+    if (this.rug) {
+      this.ui.toast('先把跑路账本处理完');
       return false;
     }
     if (this.mission || this.race || this.war || this.raid) {

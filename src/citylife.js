@@ -20,6 +20,7 @@ export const ACTIVITIES = [
   { id: 'photo-beach', kind: 'photo', name: '海滩街拍', x: 320, z: 280, r: 7 },
   { id: 'liq-desk', kind: 'liq', name: '爆仓追缴', x: -108, z: 18, r: 6 },
   { id: 'seed-desk', kind: 'seed', name: '种子押运', x: 168, z: -88, r: 7 },
+  { id: 'rug-desk', kind: 'rug', name: '跑路出海', x: -174, z: 150, r: 8 },
 ];
 
 const DAILY = [
