@@ -626,6 +626,7 @@ export function buildWorld(scene, assets, quality = 'high') {
   putSign('柜姐所', '充值一直开', -22, 34, 0, 7.2, 6.4);
   putSign('机场', 'AIRPORT', -360, -430, 0);
   putSign('港口', 'MARINA', -220, 220, -Math.PI / 2);
+  putSign('跑路', '外海交接', -188, 160, Math.PI / 2, 6.2, 5.6);
   putSign('ORNG', '海滩', 200, 230, Math.PI, 6, 7);
   putSign('地下赛', '霓虹环线', 116, 14, 0, 5.2, 6.2);
   putSign('海滩赛', '折返', -150, 210, Math.PI, 5.2, 6.2);
