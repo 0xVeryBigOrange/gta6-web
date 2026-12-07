@@ -1,10 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { createUI } from './ui.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
@@ -390,8 +384,10 @@ export class Game {
   async boot() {
     this.bootAt = performance.now();
     this.setupThree();
+    const composerPromise = this.quality === 'high' ? this.attachComposer() : null;
     try {
       this.assets = await loadGameAssets(this.renderer, (text) => this.ui.setBoot(true, text), this.quality);
+      if (composerPromise) await composerPromise;
     } catch (error) {
       this.ui.setBoot(true, '城区加载失败');
       throw error;
@@ -405,7 +401,6 @@ export class Game {
     this.mode = 'title';
     this.ui.setBoot(false);
     this.ui.showTitle();
-    this.ensureWorldPeople();
     this.pushPrices();
     refreshPrices(this.rng).then(() => {
       if (this.mode !== 'boot') this.pushPrices();
@@ -420,22 +415,22 @@ export class Game {
     this.quality = lite ? 'low' : 'high';
     this.scene = new THREE.Scene();
     this.scene.environmentIntensity = 1;
-    this.scene.fog = new THREE.FogExp2(0xc5dff2, 0.00105);
-    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 2200);
+    this.scene.fog = new THREE.FogExp2(0xc5dff2, lite ? 0.00185 : 0.00105);
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, lite ? 1100 : 2200);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.ui.canvas,
       antialias: !lite,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: !lite,
+      preserveDrawingBuffer: false,
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = lite ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    this.useComposer = !lite;
+    this.renderer.shadowMap.enabled = !lite;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.useComposer = false;
     this.sun = new THREE.DirectionalLight(0xfff3df, lite ? 2.4 : 3.1);
-    this.sun.castShadow = true;
+    this.sun.castShadow = !lite;
     const shadow = lite ? 256 : 2048;
     const span = lite ? 42 : 70;
     this.sun.shadow.mapSize.set(shadow, shadow);
@@ -448,7 +443,7 @@ export class Game {
     this.sun.shadow.bias = -0.00025;
     this.sun.shadow.normalBias = lite ? 0.05 : 0.03;
     this.scene.add(this.sun, this.sun.target);
-    this.hemi = new THREE.HemisphereLight(0xb7dcff, 0xc4a574, 0.85);
+    this.hemi = new THREE.HemisphereLight(0xb7dcff, 0xc4a574, lite ? 1.15 : 0.85);
     this.scene.add(this.hemi);
     this.fill = new THREE.DirectionalLight(0x88b4ff, 0.25);
     this.scene.add(this.fill);
@@ -492,19 +487,30 @@ export class Game {
     this.composer = null;
     this.bloom = null;
     this.fxaa = null;
-    if (!lite) {
-      this.composer = new EffectComposer(this.renderer);
-      this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.34, 0.42, 0.84);
-      this.composer.addPass(this.bloom);
-      this.fxaa = new ShaderPass(FXAAShader);
-      this.composer.addPass(this.fxaa);
-      this.composer.addPass(new OutputPass());
-    }
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
+  }
+
+  async attachComposer() {
+    const [{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }, { ShaderPass }, { FXAAShader }] = await Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'),
+      import('three/addons/postprocessing/RenderPass.js'),
+      import('three/addons/postprocessing/UnrealBloomPass.js'),
+      import('three/addons/postprocessing/OutputPass.js'),
+      import('three/addons/postprocessing/ShaderPass.js'),
+      import('three/addons/shaders/FXAAShader.js'),
+    ]);
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(800, 600), 0.34, 0.42, 0.84);
+    this.composer.addPass(this.bloom);
+    this.fxaa = new ShaderPass(FXAAShader);
+    this.composer.addPass(this.fxaa);
+    this.composer.addPass(new OutputPass());
+    this.useComposer = true;
+    this.resize();
   }
 
   resize() {
@@ -531,9 +537,10 @@ export class Game {
         this.camera.fov = 62;
       }
     }
+    this.camera.far = phone ? 1100 : 2200;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const cap = phone ? (portrait ? 1 : 1.15) : 1.35;
+    const cap = phone ? 1 : 1.35;
     const ratio = Math.min(window.devicePixelRatio || 1, cap);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
@@ -1865,7 +1872,7 @@ export class Game {
       npc.actor.model.rotation.y = npc.yaw;
       if (Math.hypot(npc.x - this.player.x, npc.z - this.player.z) < 72) npc.actor.mixer.update(step);
     }
-    const farDist = this.quality === 'low' ? 120 : 220;
+    const farDist = this.quality === 'low' ? 64 : 200;
     for (const v of this.vehicles) {
       if (v.ai && this.race?.phase !== 'run' && this.race?.phase !== 'count') {
         v.mesh.visible = false;
@@ -2529,6 +2536,7 @@ export class Game {
       this.ui.closeModal();
       this.ui.setPlayVisible(true);
       this.audio.resume();
+      this.ensureWorldPeople();
     } else if (mode === 'pause') {
       this.input.exitLock();
       const net = this.netWorth();

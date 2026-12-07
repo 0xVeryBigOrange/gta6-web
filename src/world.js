@@ -134,7 +134,7 @@ export function buildWorld(scene, assets, quality = 'high') {
   const root = new THREE.Group();
   root.name = 'city';
   scene.add(root);
-  const detail = quality === 'high' ? 380 : 140;
+  const detail = quality === 'high' ? 340 : 78;
   const lite = quality !== 'high';
   initFacades(assets.surfaces || {}, quality === 'high' ? 8 : 4, quality);
 
@@ -302,20 +302,25 @@ export function buildWorld(scene, assets, quality = 'high') {
   }));
 
   const stripe = new THREE.MeshStandardMaterial({ color: 0xf7f7f7, roughness: 0.55 });
-  const cross = [];
+  const stripeMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), stripe, 21);
+  stripeMesh.receiveShadow = true;
+  const stripeDummy = new THREE.Object3D();
+  let stripeCount = 0;
   const addStripes = (x, z, alongX) => {
     for (let i = -3; i <= 3; i += 1) {
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(alongX ? 2.4 : 0.45, alongX ? 0.45 : 2.4), stripe);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(x + (alongX ? 0 : i * 0.9), 0.06, z + (alongX ? i * 0.9 : 0));
-      mesh.receiveShadow = true;
-      cross.push(mesh);
+      stripeDummy.position.set(x + (alongX ? 0 : i * 0.9), 0.06, z + (alongX ? i * 0.9 : 0));
+      stripeDummy.rotation.set(-Math.PI / 2, 0, 0);
+      stripeDummy.scale.set(alongX ? 2.4 : 0.45, alongX ? 0.45 : 2.4, 1);
+      stripeDummy.updateMatrix();
+      stripeMesh.setMatrixAt(stripeCount, stripeDummy.matrix);
+      stripeCount += 1;
     }
   };
   addStripes(0, 0, false);
   addStripes(0, 58, true);
   addStripes(58, 0, false);
-  root.add(...cross);
+  stripeMesh.instanceMatrix.needsUpdate = true;
+  root.add(stripeMesh);
 
   const waterMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -496,24 +501,94 @@ export function buildWorld(scene, assets, quality = 'high') {
     chunkOf(x, z).props.add(mesh);
   };
 
+  const partsOf = (template) => {
+    if (!template) return [];
+    template.updateMatrixWorld(true);
+    const parts = [];
+    template.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      mats.forEach((material, index) => {
+        if (!material) return;
+        const geometry = obj.geometry.clone();
+        const group = obj.geometry.groups?.[index];
+        if (mats.length > 1 && group) geometry.setDrawRange(group.start, group.count);
+        parts.push({ geometry, material, matrix: obj.matrixWorld.clone() });
+      });
+    });
+    return parts;
+  };
+
+  const placeInstances = (template, spots) => {
+    if (!spots.length) return;
+    const parts = partsOf(template);
+    if (!parts.length) {
+      spots.forEach((spot) => placeProp(template, spot.x, spot.z, spot.yaw, spot.s));
+      return;
+    }
+    const dummy = new THREE.Object3D();
+    const placed = new THREE.Matrix4();
+    const groups = new Map();
+    for (const spot of spots) {
+      const key = `${Math.floor(spot.x / 140)}:${Math.floor(spot.z / 140)}`;
+      const list = groups.get(key);
+      if (list) list.push(spot);
+      else groups.set(key, [spot]);
+    }
+    for (const list of groups.values()) {
+      const parent = chunkOf(list[0].x, list[0].z).props;
+      for (const part of parts) {
+        const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+        mesh.castShadow = false;
+        mesh.receiveShadow = false;
+        list.forEach((spot, index) => {
+          dummy.position.set(spot.x, 0, spot.z);
+          dummy.rotation.set(0, spot.yaw, 0);
+          dummy.scale.set(spot.s, spot.s, spot.s);
+          dummy.updateMatrix();
+          placed.multiplyMatrices(dummy.matrix, part.matrix);
+          mesh.setMatrixAt(index, placed);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        parent.add(mesh);
+      }
+    }
+  };
+
+  const gather = (spots, template, x, z, yaw = 0, s = 1) => {
+    if (!template || inWater(x, z)) return;
+    spots.push({ x, z, yaw, s });
+  };
+
+  const lights = [];
+  const awnings = [];
+  const palms = [];
+  const palmsTall = [];
+  const parasols = [];
   if (!lite) {
     for (let i = 0; i < downtownX.length; i += 1) {
       for (let j = 0; j < downtownZ.length; j += 1) {
-        if ((i + j) % 2 === 0) placeProp(assets.light, downtownX[i] + 9, downtownZ[j] + 9, rng() * 0.4);
+        if ((i + j) % 2 === 0) gather(lights, assets.light, downtownX[i] + 9, downtownZ[j] + 9, rng() * 0.4);
       }
     }
-    for (let x = -160; x <= 460; x += 34) placeProp(assets.light, x, 188, 0);
-    for (let i = 0; i < 6; i += 1) placeProp(assets.awning, -16 + i * 16, 72, 0, 1);
+    for (let x = -160; x <= 460; x += 34) gather(lights, assets.light, x, 188, 0);
+    for (let i = 0; i < 6; i += 1) gather(awnings, assets.awning, -16 + i * 16, 72, 0, 1);
   }
-  const palmStep = lite ? 40 : 18;
+  const palmStep = lite ? 46 : 22;
   for (let x = -150; x <= 460; x += palmStep) {
-    placeProp(rng() > 0.45 ? assets.palm : assets.palmTall, x, 312 + (rng() - 0.5) * 16, rng() * 6, 0.9 + rng() * 0.4);
-    if (!lite && rng() > 0.55) placeProp(assets.parasol, x + 5, 255, rng() * 3, 1);
+    const tall = rng() > 0.45;
+    gather(tall ? palmsTall : palms, tall ? assets.palmTall : assets.palm, x, 312 + (rng() - 0.5) * 16, rng() * 6, 0.9 + rng() * 0.4);
+    if (!lite && rng() > 0.55) gather(parasols, assets.parasol, x + 5, 255, rng() * 3, 1);
   }
   for (let i = 0; i < (lite ? 3 : 6); i += 1) {
-    placeProp(assets.palm, -150 + i * 52, 10, rng() * 6, 0.85);
-    placeProp(assets.palm, -150 + i * 52, -10, rng() * 6, 0.8);
+    gather(palms, assets.palm, -150 + i * 52, 10, rng() * 6, 0.85);
+    gather(palms, assets.palm, -150 + i * 52, -10, rng() * 6, 0.8);
   }
+  placeInstances(assets.light, lights);
+  placeInstances(assets.awning, awnings);
+  placeInstances(assets.palm, palms);
+  placeInstances(assets.palmTall, palmsTall);
+  placeInstances(assets.parasol, parasols);
 
   const lampGeo = new THREE.SphereGeometry(0.22, 10, 8);
   const lampMat = trackGlow(new THREE.MeshStandardMaterial({
@@ -821,8 +896,8 @@ export function buildWorld(scene, assets, quality = 'high') {
       lodX = px;
       lodZ = pz;
       lodAt = time;
-      const seeCity = lite ? 420 : 560;
-      const seeProps = lite ? 150 : 280;
+      const seeCity = lite ? 260 : 520;
+      const seeProps = lite ? 110 : 240;
       for (const chunk of chunks.values()) {
         const d = Math.hypot(chunk.cx - px, chunk.cz - pz);
         chunk.group.visible = d < seeCity;
