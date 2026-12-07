@@ -22,17 +22,17 @@ Poly Haven，CC0。作者见各资产页。
 
 - 沥青 [asphalt_02](https://polyhaven.com/a/asphalt_02) 1K 漫反射和法线。新路面改用 [asphalt_04](https://polyhaven.com/a/asphalt_04)（Sergej Majboroda 拍摄，Jenelle van Heerden 处理）的色图和法线，压成 JPEG。手机只下 512 色图，不用这张法线。
 - 人行道 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) 1K。新的人行道改用 [concrete_pavement](https://polyhaven.com/a/concrete_pavement)，Charlotte Baglioni，色图、法线和粗糙度，各压成 JPEG。手机只下 512 色图。
-- 沙滩 [coast_sand_01](https://polyhaven.com/a/coast_sand_01) 1K。
-- 草地 [forrest_ground_01](https://polyhaven.com/a/forrest_ground_01) 1K。
+- 沙滩 [coast_sand_01](https://polyhaven.com/a/coast_sand_01) 1K。手机用同一张图缩到 512 的副本。
+- 草地 [forrest_ground_01](https://polyhaven.com/a/forrest_ground_01) 1K。手机用同一张图缩到 512 的副本。
 - 楼立面底纹 [painted_plaster_wall](https://polyhaven.com/a/painted_plaster_wall) 1K，压成 768 JPEG。法线压成 512 JPEG，铺在窗贴图上，让墙面吃到阳光。桌面外墙改叠 [plastered_wall_05](https://polyhaven.com/a/plastered_wall_05)，Charlotte Baglioni，色图和法线压成 JPEG，用叠色铺在立面画布上。手机用 512 色图，不加这张法线。
 - 玻璃幕墙 [Facade 009](https://ambientcg.com/a/Facade009)，ambientCG，Lennart Demes，CC0。只用发光、粗糙和法线三张，压成 JPEG，贴在部分高楼正面。黑的地方不发光，夜里窗格会亮。手机不加载这三张。
-- 厂房砖墙 [brick_wall_001](https://polyhaven.com/a/brick_wall_001) 色图和法线，各压成 512 JPEG。Rob Tuytel。
+- 厂房砖墙 [brick_wall_001](https://polyhaven.com/a/brick_wall_001) 色图和法线，各压成 512 JPEG。Rob Tuytel。手机只用缩到 256 的色图，不加载法线。
 - 人行道法线仍用 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001)，压成 512 JPEG。
 - 服装布纹 [fabric_pattern_07](https://polyhaven.com/a/fabric_pattern_07) 1K 色图，去色后压成 512 JPEG，只保留织纹明暗，衣服颜色仍由角色配色相乘。织纹法线压成 256 JPEG，用在上衣。
 - 裤装 [denim_fabric](https://polyhaven.com/a/denim_fabric) 1K，裁掉中缝并去色后压成 512 JPEG，只留斜纹明暗，裤色仍由角色配色相乘。
 - 日照 [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) 1K HDR，Greg Zaal。作环境反射。旧的 `venice_sunset` 1K HDR 仍留在仓库里作备用。
 
-角色模型本身没有 UV，仍是同一套 Quaternius 骨骼，没有换成更大的人体。服装贴图用模型局部坐标现算三平面 UV。车还是 Kenney 的低模，加载时按色板拆成漆面、玻璃和橡胶，让天空能映上去，不另下一套车模。地面贴图仍是 JPEG。手机自动关掉泛光、FXAA 和后期合成，阴影用普通 PCF，远处楼换成色块，路灯杆和遮阳棚不加载，楼立面画布也更小，塔楼阳台和厂房窗只在桌面精度里加。角色文件去掉了用不到的动作片段。行人模型在标题出来之后再加载。
+角色模型本身没有 UV，仍是同一套 Quaternius 骨骼，没有换成更大的人体。服装贴图用模型局部坐标现算三平面 UV。车还是 Kenney 的低模，加载时按色板拆成漆面、玻璃和橡胶，让天空能映上去，不另下一套车模。地面贴图仍是 JPEG。手机不下载 HDR，也不下载泛光和 FXAA 那一段脚本。手机关掉阴影、泛光、FXAA 和车身环境反射，远处楼换成色块，路灯杆和遮阳棚不加载，楼立面画布也更小，塔楼阳台和厂房窗只在桌面精度里加。角色文件去掉了用不到的动作片段。行人模型在进入游戏后再加载。
 
 地盘旗帜、帮派绶带、行人帽子和背包是项目内用基础几何做的，没有新增外部模型，首屏仍只先加载男性角色。联机挥手时头顶多一个项目内画的手势，不另拉素材。
 

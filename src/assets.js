@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const BASE = import.meta.env.BASE_URL;
@@ -354,12 +353,12 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     low ? null : named('walk_rough.jpg', THREE.NoColorSpace),
     named('stucco.jpg', THREE.SRGBColorSpace),
     low ? null : named('stucco_nor.jpg', THREE.NoColorSpace),
-    full('sand.jpg', THREE.SRGBColorSpace),
-    full('grass.jpg', THREE.SRGBColorSpace),
-    full('brick.jpg', THREE.SRGBColorSpace),
-    full('brick_nor.jpg', THREE.NoColorSpace),
+    named('sand.jpg', THREE.SRGBColorSpace).then((tex) => tex || full('sand.jpg', THREE.SRGBColorSpace)),
+    named('grass.jpg', THREE.SRGBColorSpace).then((tex) => tex || full('grass.jpg', THREE.SRGBColorSpace)),
+    named('brick.jpg', THREE.SRGBColorSpace).then((tex) => tex || full('brick.jpg', THREE.SRGBColorSpace)),
+    low ? null : full('brick_nor.jpg', THREE.NoColorSpace),
     full('cloth.jpg', THREE.SRGBColorSpace),
-    full('cloth_nor.jpg', THREE.NoColorSpace),
+    low ? null : full('cloth_nor.jpg', THREE.NoColorSpace),
     full('denim.jpg', THREE.SRGBColorSpace),
     low ? null : full('glass_emit.jpg', THREE.SRGBColorSpace),
     low ? null : full('glass_nor.jpg', THREE.NoColorSpace),
@@ -440,16 +439,22 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   let environment = null;
   try {
     onProgress?.('天空');
-    let hdr;
-    try {
-      hdr = await new RGBELoader().loadAsync(`${BASE}models/sky/miami_day_1k.hdr`);
-    } catch {
-      hdr = await new RGBELoader().loadAsync(`${BASE}models/sky/venice_sunset_1k.hdr`);
+    if (quality === 'low') {
+      environment = null;
+    } else {
+      const { RGBELoader } = await import('three/addons/loaders/RGBELoader.js');
+      const loader = new RGBELoader();
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      let hdr;
+      try {
+        hdr = await loader.loadAsync(`${BASE}models/sky/miami_day_1k.hdr`);
+      } catch {
+        hdr = await loader.loadAsync(`${BASE}models/sky/venice_sunset_1k.hdr`);
+      }
+      environment = pmrem.fromEquirectangular(hdr).texture;
+      hdr.dispose();
+      pmrem.dispose();
     }
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    environment = pmrem.fromEquirectangular(hdr).texture;
-    hdr.dispose();
-    pmrem.dispose();
   } catch {
     environment = null;
   }
