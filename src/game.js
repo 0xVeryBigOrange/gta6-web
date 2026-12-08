@@ -341,6 +341,14 @@ export class Game {
       spawnLiq: () => this.beginLiq(),
       spawnSeed: () => this.beginSeed(),
       spawnRug: () => this.beginRug(),
+      raceState: () => ({
+        on: !!this.race,
+        id: this.race?.track?.id || '',
+        phase: this.race?.phase || '',
+        gate: this.race?.gate ?? -1,
+        best: this.raceBest?.chain || 0,
+        chains: this.progress?.stats?.chains || 0,
+      }),
       seedState: () => ({
         on: !!this.seed,
         phase: this.seed?.phase || '',
@@ -1874,7 +1882,7 @@ export class Game {
     }
     const farDist = this.quality === 'low' ? 64 : 200;
     for (const v of this.vehicles) {
-      if (v.ai && this.race?.phase !== 'run' && this.race?.phase !== 'count') {
+      if (v.ai && (this.race?.track?.solo || (this.race?.phase !== 'run' && this.race?.phase !== 'count'))) {
         v.mesh.visible = false;
         continue;
       }
@@ -2042,7 +2050,13 @@ export class Game {
     if (!this.race) {
       const focus = this.focus();
       const meet = ACTIVITIES.find((job) => job.kind === 'race' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
-      if (meet) bits.push(`按 E 或互动键发车 · ${meet.name}`);
+      if (meet) {
+        const best = meet.track === 'chain' ? this.raceBest?.chain : 0;
+        const extra = meet.track === 'chain'
+          ? (best ? ` · 最佳 ${formatRaceTime(best)}` : ' · 计时一圈，只跟自己比')
+          : '';
+        bits.push(`按 E 或互动键发车 · ${meet.name}${extra}`);
+      }
       const photo = ACTIVITIES.find((job) => job.kind === 'photo' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (photo) bits.push('按 E 拍一张街景');
       const liqDesk = ACTIVITIES.find((job) => job.kind === 'liq' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
@@ -2786,11 +2800,12 @@ export class Game {
     this.routePoints = null;
     this.jobMarks = ACTIVITIES.map((job) => {
       const raceMark = job.kind === 'race';
+      const chainMark = job.track === 'chain';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: raceMark ? 0xff2d78 : 0x1490aa,
+          color: chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -2798,6 +2813,7 @@ export class Game {
       this.scene.add(mesh);
       return { job, mesh };
     });
+    this.addChainBanner();
     this.raceMarks = [0, 1].map((i) => {
       const mesh = new THREE.Mesh(
         new THREE.TorusGeometry(4.4, 0.18, 8, 20),
@@ -3749,6 +3765,48 @@ export class Game {
     if (why !== 'quiet') this.pushPrices();
   }
 
+  addChainBanner() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#140818';
+    ctx.fillRect(0, 0, 512, 160);
+    ctx.fillStyle = '#ffd15a';
+    ctx.fillRect(0, 0, 512, 12);
+    ctx.fillRect(0, 148, 512, 12);
+    ctx.fillStyle = '#fff4cc';
+    ctx.font = '700 68px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('链上竞速', 256, 62);
+    ctx.fillStyle = '#7ef6ff';
+    ctx.font = '28px sans-serif';
+    ctx.fillText('币安娜门口 · 计时一圈', 256, 116);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 2.4),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.55,
+        metalness: 0.04,
+        emissive: 0x2a1408,
+        emissiveIntensity: 0.35,
+      }),
+    );
+    board.position.set(0, 4.6, 68);
+    const back = board.clone();
+    back.position.z = 68.08;
+    back.rotation.y = Math.PI;
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x2a241c, roughness: 0.7 });
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.18, 4.6, 0.18), poleMat);
+    pole.position.set(-6.6, 2.3, 68);
+    const pole2 = pole.clone();
+    pole2.position.x = 6.6;
+    this.scene.add(board, back, pole, pole2);
+  }
+
   showMarker(target, text) {
     if (target) {
       this.placeBeacon(target);
@@ -3771,6 +3829,10 @@ export class Game {
     }
     const track = trackById(trackId);
     if (!track) return;
+    if (track.solo && this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完，再来发车');
+      return;
+    }
     if (this.mission) {
       this.ui.toast('先把当前任务做完，再来发车');
       return;
@@ -3829,10 +3891,10 @@ export class Game {
       this.raceAiCar.z = this.race.ai.z;
       this.raceAiCar.yaw = yaw;
       this.raceAiCar.speed = 0;
-      this.raceAiCar.mesh.visible = true;
+      this.raceAiCar.mesh.visible = !track.solo;
     }
     this.objectiveSig = '';
-    this.ui.toast(`${track.name} · 踩住油门，冲过黄环`);
+    this.ui.toast(track.solo ? `${track.name} · 冲过黄环，只跟自己的纪录比` : `${track.name} · 踩住油门，冲过黄环`);
     this.audio.resume();
   }
 
@@ -3890,30 +3952,37 @@ export class Game {
     }
     race.goFlash = Math.max(0, (race.goFlash || 0) - dt);
     this.ui.setRace(race.goFlash > 0 ? '出发' : '');
-    stepRacer(race.ai, dt);
-    if (this.raceAiCar) {
-      this.raceAiCar.x = race.ai.x;
-      this.raceAiCar.z = race.ai.z;
-      this.raceAiCar.yaw = race.ai.yaw;
-      this.raceAiCar.speed = race.ai.speed;
-      this.raceAiCar.mesh.visible = true;
-    }
+    if (!track.solo) {
+      stepRacer(race.ai, dt);
+      if (this.raceAiCar) {
+        this.raceAiCar.x = race.ai.x;
+        this.raceAiCar.z = race.ai.z;
+        this.raceAiCar.yaw = race.ai.yaw;
+        this.raceAiCar.speed = race.ai.speed;
+        this.raceAiCar.mesh.visible = true;
+      }
+    } else if (this.raceAiCar) this.raceAiCar.mesh.visible = false;
     const gate = track.gates[race.gate];
     const after = track.gates[race.gate + 1];
     this.placeRaceRing(this.raceMarks[0], gate, after || gate);
     this.placeRaceRing(this.raceMarks[1], after, track.gates[race.gate + 2] || after);
     if (this.raceMarks[1]) this.raceMarks[1].visible = !!after;
-    if (gate && dist2(here.x, here.z, gate.x, gate.z) < 10 * 10) race.gate += 1;
+    const phone = this.layoutMode === 'port' || this.layoutMode === 'land';
+    const gateR = phone ? (track.gatePhone || track.gate || 10) : (track.gate || 10);
+    if (gate && dist2(here.x, here.z, gate.x, gate.z) < gateR * gateR) race.gate += 1;
     const elapsed = Math.max(0, this.time - race.t0);
-    if (elapsed > 100) {
+    if (elapsed > (track.limit || 100)) {
       this.abortRace('超时了，这场不算');
       return;
     }
     if (race.gate < track.gates.length) {
-      const place = race.ai.done ? 2 : (race.ai.i > race.gate ? 2 : 1);
+      const place = track.solo ? 0 : (race.ai.done ? 2 : (race.ai.i > race.gate ? 2 : 1));
       const best = this.raceBest[track.id];
       const bestText = best ? ` · 纪录 ${formatRaceTime(best)}` : '';
-      this.showMarker(track.gates[race.gate], `${track.name} ${race.gate + 1}/${track.gates.length} · ${formatRaceTime(elapsed)} · 第${place}${bestText}`);
+      const next = track.gates[race.gate];
+      const left = next ? Math.max(0, Math.ceil(Math.hypot(here.x - next.x, here.z - next.z))) : 0;
+      const placeText = place ? ` · 第${place}` : '';
+      this.showMarker(next, `${track.name} ${race.gate + 1}/${track.gates.length} · ${formatRaceTime(elapsed)} · ${left}m${placeText}${bestText}`);
       return;
     }
     this.finishRace(elapsed);
@@ -3923,7 +3992,7 @@ export class Game {
     const race = this.race;
     if (!race) return;
     const track = race.track;
-    const place = race.ai.done ? 2 : 1;
+    const place = track.solo ? 1 : (race.ai.done ? 2 : 1);
     const prize = place === 1 ? track.prize.win : track.prize.place;
     const prev = this.raceBest[track.id];
     const rounded = Math.round(seconds * 10) / 10;
@@ -3942,10 +4011,14 @@ export class Game {
     this.objectiveSig = '';
     this.audio.success();
     const bestNote = record ? '，新纪录' : (prev ? `，纪录 ${formatRaceTime(prev)}` : '');
-    this.ui.toast(`${track.name} 第${place}名 ${formatRaceTime(rounded)}${bestNote}，+${fmtUsd(prize)}`);
+    const headline = track.solo
+      ? `${track.name} ${formatRaceTime(rounded)}${bestNote}，+${fmtUsd(prize)}`
+      : `${track.name} 第${place}名 ${formatRaceTime(rounded)}${bestNote}，+${fmtUsd(prize)}`;
+    this.ui.toast(headline);
     this.noteDaily('race');
     this.noteTrack('race', 1);
-    if (place === 1) this.noteTrack('raceWin', 1);
+    if (track.solo) this.noteTrack('chain', 1);
+    else if (place === 1) this.noteTrack('raceWin', 1);
     if (rounded <= track.target) this.noteTrack('hotlap', 1);
   }
 
@@ -4348,11 +4421,11 @@ export class Game {
       ctx.lineTo(w / 2 + Math.sin(ang) * 16, h / 2 + Math.cos(ang) * 16);
       ctx.stroke();
     }
-    ctx.fillStyle = '#ff4fa3';
     for (const job of ACTIVITIES) {
       if (job.kind !== 'race') continue;
+      ctx.fillStyle = job.track === 'chain' ? '#ffd15a' : '#ff4fa3';
       ctx.beginPath();
-      ctx.arc(toX(job.x), toY(job.z), 5, 0, Math.PI * 2);
+      ctx.arc(toX(job.x), toY(job.z), job.track === 'chain' ? 6 : 5, 0, Math.PI * 2);
       ctx.fill();
     }
     for (const turf of TURFS) {

@@ -18,6 +18,7 @@ export const QUEST_POOL = [
   { id: 'liq', name: '截下一辆爆仓车', need: 1, reward: 900, track: 'liq' },
   { id: 'seed', name: '把种子短语送回安全屋', need: 1, reward: 1100, track: 'seed' },
   { id: 'rug', name: '把跑路账本交到外海', need: 1, reward: 1200, track: 'rug' },
+  { id: 'chain', name: '跑完一圈链上竞速', need: 1, reward: 900, track: 'chain' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -27,6 +28,7 @@ export const ACHIEVEMENTS = [
   { id: 'wheel', name: '黄环车手', desc: '跑完一场街头竞速', stat: 'races', need: 1, reward: 500 },
   { id: 'champ', name: '夜赛冠军', desc: '赢下一场地下赛', stat: 'raceWins', need: 1, reward: 900 },
   { id: 'hotlap', name: '标杆圈速', desc: '把一条赛道跑进标杆时间', stat: 'hotlaps', need: 1, reward: 1200 },
+  { id: 'chain', name: '链上一圈', desc: '从币安娜北侧跑完链上竞速', stat: 'chains', need: 1, reward: 700 },
   { id: 'cab', name: '夜班司机', desc: '送完一单出租', stat: 'taxis', need: 1, reward: 400 },
   { id: 'shift', name: '夜班满员', desc: '累计送完 5 单招手出租', stat: 'taxis', need: 5, reward: 1200 },
   { id: 'snap', name: '街拍一张', desc: '在海滩观景点按互动拍一张', stat: 'photos', need: 1, reward: 300 },
@@ -67,6 +69,7 @@ const TRACK_STAT = {
   liq: 'liqs',
   seed: 'seeds',
   rug: 'rugs',
+  chain: 'chains',
   vault: 'vaults',
   turf: 'turfs',
   defend: 'defends',
@@ -96,6 +99,7 @@ export function emptyStats() {
     liqs: 0,
     seeds: 0,
     rugs: 0,
+    chains: 0,
     vaults: 0,
     chapters: 0,
     fullDays: 0,
