@@ -12,6 +12,7 @@ export const ACTIVITIES = [
   { id: 'atm-beach', kind: 'atm', name: '海滩 ATM', x: 148, z: 206, r: 3.4 },
   { id: 'race', kind: 'race', track: 'neon', name: '地下赛 · 霓虹环线', x: 116, z: 0, r: 9 },
   { id: 'race-beach', kind: 'race', track: 'beach', name: '地下赛 · 海滩折返', x: -150, z: 196, r: 9 },
+  { id: 'race-chain', kind: 'race', track: 'chain', name: '链上竞速', x: 0, z: 74, r: 7 },
   { id: 'taxi', kind: 'taxi', name: '夜班出租', x: -28, z: 34, r: 4.5, drop: { x: 120, z: 214 } },
   { id: 'stunt', kind: 'stunt', name: '高速特技门', x: 240, z: -250, r: 10 },
   { id: 'guns', kind: 'guns', name: '武器店', x: 112, z: 52, r: 4.2 },

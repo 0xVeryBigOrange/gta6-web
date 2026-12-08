@@ -43,6 +43,27 @@ export const TRACKS = [
       { x: -150, z: 196 },
     ],
   },
+  {
+    id: 'chain',
+    activity: 'race-chain',
+    name: '链上竞速',
+    blurb: '币安娜北侧发车，按黄环跑一圈，只记自己的用时',
+    solo: true,
+    start: { x: 0, z: 74, yaw: Math.PI },
+    cruise: 0,
+    target: 24,
+    limit: 75,
+    gate: 11,
+    gatePhone: 16,
+    prize: { win: 1600, place: 1600 },
+    gates: [
+      { x: 0, z: 58 },
+      { x: 58, z: 58 },
+      { x: 58, z: 0 },
+      { x: 0, z: 0 },
+      { x: 0, z: 74 },
+    ],
+  },
 ];
 
 export function trackById(id) {
