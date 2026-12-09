@@ -318,6 +318,7 @@ export class Game {
       setNick: (nickname) => this.submitAuth({ mode: 'nick', nickname }),
       startVault: () => this.debugStartVault(),
       startRaid: () => this.debugStartRaid(),
+      startBell: () => this.debugStartBell(),
       forceShock: (kind, x, z) => this.beginShock(kind || 'drop', x != null ? { x, z, name: '这里' } : null),
       grant: (track, amount = 1) => this.noteTrack(track, amount),
       progress: () => this.progress,
@@ -1544,7 +1545,7 @@ export class Game {
     if (this.war || this.raid) this.abortTurf('送到医院，地盘战中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid');
+    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell');
     if (failed) this.failMission('送到医院，任务失败');
     this.ui.toast(`橙子医院把你捞回来了，账单 ${fmtUsd(fine)}`);
     this.actor.play('Idle', { fade: 0.05 });
@@ -1643,7 +1644,7 @@ export class Game {
     if (this.vehicle) this.exitVehicle();
     this.teleport(SPOTS.safehouse.x + 6, SPOTS.safehouse.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid');
+    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell');
     if (failed) this.failMission('被 SEC 约谈，任务失败');
     this.audio.fail();
     this.ui.toast(`约谈结束，罚款 ${fmtUsd(fine)}`);
@@ -1672,8 +1673,9 @@ export class Game {
       ring.visible = mission?.id === 'sky' && mission.phase === 'gates' && i >= mission.gate;
       ring.rotation.y = this.time * 0.4;
     });
+    if (this.bellRing && mission?.id !== 'story-bell') this.bellRing.visible = false;
     if (mission?.id && String(mission.id).startsWith('story-')) {
-      this.updateStoryMission(mission);
+      this.updateStoryMission(mission, dt);
       return;
     }
     if (!mission) {
@@ -2474,6 +2476,7 @@ export class Game {
     }
     this.mission = null;
     this.objectiveSig = '';
+    if (this.bellRing) this.bellRing.visible = false;
     this.audio.fail();
     this.ui.toast(reason);
     if (raid) this.ui.toast('零日还在西码头。再去找他，可以从头再来');
@@ -3324,6 +3327,24 @@ export class Game {
     if (this.mode !== 'play') this.setMode('play');
   }
 
+  debugStartBell() {
+    const index = CHAPTERS.findIndex((item) => item.id === 'story-bell');
+    const chapter = CHAPTERS[index];
+    this.guideStep = GUIDE.length;
+    this.storyChapter = index;
+    this.endShock('quiet');
+    this.mission = { id: chapter.id, phase: 'go', held: 0, left: 0, gate: 0 };
+    this.objectiveSig = '';
+    this.wanted = 0;
+    if (this.vehicle) this.exitVehicle();
+    this.teleport(chapter.bell.x, chapter.bell.z + 4, 0);
+    this.camYaw = Math.PI;
+    this.camPitch = 0.35;
+    this.camDist = 12;
+    this.lookSmooth = null;
+    if (this.mode !== 'play') this.setMode('play');
+  }
+
   buildRaidProps() {
     const rackMat = new THREE.MeshStandardMaterial({ color: 0x1b2430, metalness: 0.45, roughness: 0.4, emissive: 0x123044, emissiveIntensity: 0.35 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x3df0ff, emissive: 0x3df0ff, emissiveIntensity: 0.8, roughness: 0.3 });
@@ -3393,7 +3414,7 @@ export class Game {
       }
       return {
         target: chapter.gear,
-        text: this.vehicle ? '故事 10/10 · 先下车拿切割器' : '故事 10/10 · 去东市拿切割器',
+        text: this.vehicle ? '故事 10/11 · 先下车拿切割器' : '故事 10/11 · 去东市拿切割器',
         done: false,
       };
     }
@@ -3402,7 +3423,7 @@ export class Game {
         mission.phase = 'drive';
         this.ui.toast('开去南岸机房。到了下车');
       }
-      return { target: chapter.car, text: '故事 10/10 · 按 F 上黄色 SUV', done: false };
+      return { target: chapter.car, text: '故事 10/11 · 按 F 上黄色 SUV', done: false };
     }
     if (mission.phase === 'drive') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -3415,7 +3436,7 @@ export class Game {
           this.ui.toast('把黄色 SUV 开到门口');
         }
       } else this.raidHint = false;
-      return { target: chapter.door, text: '故事 10/10 · 把黄车开到机房', done: false };
+      return { target: chapter.door, text: '故事 10/11 · 把黄车开到机房', done: false };
     }
     if (mission.phase === 'in') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -3426,7 +3447,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 10/10 · 先下车，再走进机房' : '故事 10/10 · 走进机房',
+        text: this.vehicle ? '故事 10/11 · 先下车，再走进机房' : '故事 10/11 · 走进机房',
         done: false,
       };
     }
@@ -3440,7 +3461,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 10/10 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
+          text: `故事 10/11 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
           done: false,
         };
       }
@@ -3458,8 +3479,8 @@ export class Game {
     return {
       target: chapter.escape,
       text: this.wanted > 0
-        ? `故事 10/10 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
-        : '故事 10/10 · 星星没了，进安全屋交货',
+        ? `故事 10/11 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
+        : '故事 10/11 · 星星没了，进安全屋交货',
       done: home && this.wanted === 0,
     };
   }
@@ -3805,6 +3826,31 @@ export class Game {
     const pole2 = pole.clone();
     pole2.position.x = 6.6;
     this.scene.add(board, back, pole, pole2);
+  }
+
+  placeBellRing(spot, radius, on) {
+    if (!this.bellRing) {
+      const mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(6, 0.18, 8, 28),
+        new THREE.MeshStandardMaterial({
+          color: 0xffd15a,
+          emissive: 0xffb000,
+          emissiveIntensity: 1.1,
+          transparent: true,
+          opacity: 0.9,
+        }),
+      );
+      mesh.rotation.x = Math.PI / 2;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.bellRing = mesh;
+    }
+    this.bellRing.visible = !!on;
+    if (!on || !spot) return;
+    this.bellRing.position.set(spot.x, 0.25, spot.z);
+    const scale = Math.max(0.6, radius / 6);
+    this.bellRing.scale.set(scale, scale, scale);
+    this.bellRing.material.opacity = 0.62 + Math.sin(this.time * 4) * 0.22;
   }
 
   showMarker(target, text) {
@@ -4439,6 +4485,14 @@ export class Game {
       for (const gate of this.race.track.gates) {
         ctx.fillRect(toX(gate.x) - 2, toY(gate.z) - 2, 4, 4);
       }
+    }
+    if (this.mission?.id === 'story-bell') {
+      const chapter = CHAPTERS.find((item) => item.id === 'story-bell');
+      const spot = this.mission.phase === 'run' ? chapter.back : chapter.bell;
+      ctx.fillStyle = '#ffd15a';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 6, 0, Math.PI * 2);
+      ctx.fill();
     }
     if (this.shock) {
       ctx.fillStyle = this.shock.kind === 'crash' ? '#ff5d7a' : this.shock.kind === 'pump' ? '#ff4fa3' : '#3df0ff';
@@ -5078,7 +5132,7 @@ export class Game {
     return true;
   }
 
-  updateStoryMission(mission) {
+  updateStoryMission(mission, dt = 0) {
     const chapter = CHAPTERS.find((item) => item.id === mission.id);
     if (!chapter) return;
     const here = this.focus();
@@ -5112,16 +5166,16 @@ export class Game {
         done = dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
       }
     } else if (chapter.kind === 'escape') {
-      text = `故事 5/10 · ${this.wanted} 星，甩掉后再进安全屋`;
+      text = `故事 5/11 · ${this.wanted} 星，甩掉后再进安全屋`;
       done = this.wanted === 0 && dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
     } else if (chapter.kind === 'fly') {
       const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-      text = flying ? '故事 6/10 · 继续拉高，超过 12 米' : chapter.objective;
+      text = flying ? '故事 6/11 · 继续拉高，超过 12 米' : chapter.objective;
       done = !!flying && here.y > 12;
     } else if (chapter.kind === 'gates') {
       const gate = chapter.gates[Math.min(mission.gate, chapter.gates.length - 1)];
       target = gate;
-      text = `故事 7/10 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
+      text = `故事 7/11 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
       if (mission.gate < chapter.gates.length && dist2(here.x, here.z, gate.x, gate.z) < gate.r ** 2) {
         mission.gate += 1;
         if (mission.gate >= chapter.gates.length) done = true;
@@ -5134,7 +5188,7 @@ export class Game {
         }
       } else {
         const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-        text = '故事 8/10 · 拉高离开港口';
+        text = '故事 8/11 · 拉高离开港口';
         done = !!flying && here.y > 12;
       }
     } else if (chapter.kind === 'vault') {
@@ -5147,6 +5201,45 @@ export class Game {
       target = step.target;
       text = step.text;
       done = step.done;
+    } else if (chapter.kind === 'bell') {
+      const phone = this.layoutMode === 'port' || this.layoutMode === 'land';
+      const bellR = phone ? chapter.bell.rPhone : chapter.bell.r;
+      const backR = phone ? chapter.back.rPhone : chapter.back.r;
+      const holding = mission.phase === 'go' || mission.phase === 'hold';
+      this.placeBellRing(chapter.bell, bellR, holding);
+      if (holding) {
+        const inside = dist2(here.x, here.z, chapter.bell.x, chapter.bell.z) < bellR * bellR;
+        if (mission.phase === 'go' && inside) {
+          mission.phase = 'hold';
+          mission.held = mission.held || 0;
+          this.ui.toast('留在金圈里，钟会自己敲完');
+        }
+        target = chapter.bell;
+        if (mission.phase === 'hold') {
+          if (inside) mission.held = (mission.held || 0) + dt;
+          const need = phone ? chapter.holdPhone : chapter.hold;
+          const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
+          text = inside ? `故事 11/11 · 敲钟还剩 ${left}s，别出圈` : '故事 11/11 · 回到金圈里，接着敲';
+          if ((mission.held || 0) >= need) {
+            mission.phase = 'run';
+            mission.left = phone ? chapter.limitPhone : chapter.limit;
+            this.placeBellRing(chapter.bell, bellR, false);
+            this.ui.toast('钟响了。把开盘截图开回汪言');
+            target = chapter.back;
+            text = `故事 11/11 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+          }
+        } else text = chapter.objective;
+      } else {
+        mission.left = (mission.left ?? (phone ? chapter.limitPhone : chapter.limit)) - dt;
+        if (mission.left <= 0) {
+          this.placeBellRing(chapter.bell, bellR, false);
+          this.failMission('开盘窗口关了。再去找汪言');
+          return;
+        }
+        target = chapter.back;
+        text = `故事 11/11 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+        done = dist2(here.x, here.z, chapter.back.x, chapter.back.z) < backR * backR;
+      }
     }
     if (done) {
       this.finishStory(chapter);
@@ -5183,7 +5276,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 9/10 · 先下车，再走进金库门' : '故事 9/10 · 走进金库门',
+        text: this.vehicle ? '故事 9/11 · 先下车，再走进金库门' : '故事 9/11 · 走进金库门',
         done: false,
       };
     }
@@ -5197,7 +5290,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 9/10 · 搬走储备 ${got.filter(Boolean).length}/3`,
+          text: `故事 9/11 · 搬走储备 ${got.filter(Boolean).length}/3`,
           done: false,
         };
       }
@@ -5208,7 +5301,7 @@ export class Game {
     }
     return {
       target: chapter.escape,
-      text: `故事 9/10 · 逃回安全屋 · ${this.wanted} 星`,
+      text: `故事 9/11 · 逃回安全屋 · ${this.wanted} 星`,
       done: dist2(here.x, here.z, chapter.escape.x, chapter.escape.z) < chapter.escape.r ** 2,
     };
   }
@@ -5243,12 +5336,14 @@ export class Game {
     if (reward.btc) this.bal.BTC += reward.btc;
     if (reward.sol) this.bal.SOL += reward.sol;
     this.storyChapter = Math.max(this.storyChapter, CHAPTERS.indexOf(chapter) + 1);
+    if (this.bellRing) this.bellRing.visible = false;
     if (chapter.kind === 'vault') this.noteTrack('vault', 1);
     else if (chapter.kind === 'raid') {
       const clean = !!this.vehicle?.getaway;
       this.noteTrack('raid', 1);
       if (clean) this.noteTrack('getaway', 1);
-    } else this.noteTrack(null, 0);
+    } else if (chapter.kind === 'bell') this.noteTrack('bell', 1);
+    else this.noteTrack(null, 0);
     this.walletSig = '';
     this.objectiveSig = '';
     this.audio.success();

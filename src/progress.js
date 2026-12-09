@@ -41,6 +41,7 @@ export const ACHIEVEMENTS = [
   { id: 'heard', name: '故事听到一半', desc: '完成 4 章主线', stat: 'chapters', need: 4, reward: 1000 },
   { id: 'vault', name: '金库空了', desc: '完成交易所金库抢劫', stat: 'vaults', need: 1, reward: 1500 },
   { id: 'finale', name: '九章之后', desc: '完成全部九章主线', stat: 'chapters', need: 9, reward: 2000 },
+  { id: 'bell', name: '敲过钟', desc: '在欧意夜市门口敲完开盘钟，并把截图送回汪言', stat: 'bells', need: 1, reward: 800 },
   { id: 'streak', name: '今日三单', desc: '同一天做完 3 个每日任务', stat: 'fullDays', need: 1, reward: 600 },
   { id: 'rep', name: '声望起来了', desc: '升到 5 级', stat: 'level', need: 5, reward: 900 },
   { id: 'flag', name: '插上旗', desc: '从别的帮派手里打下一块地盘', stat: 'turfs', need: 1, reward: 700 },
@@ -78,6 +79,7 @@ const TRACK_STAT = {
   pump: 'pumps',
   raid: 'raids',
   getaway: 'getaways',
+  bell: 'bells',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -111,6 +113,7 @@ export function emptyStats() {
     pumps: 0,
     raids: 0,
     getaways: 0,
+    bells: 0,
   };
 }
 
