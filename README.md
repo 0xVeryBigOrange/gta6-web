@@ -97,7 +97,7 @@
 
 ## 素材
 
-许可和出处写在 [CREDITS.md](CREDITS.md)。角色是 Quaternius Ultimate Animated Characters（CC0），楼是按迈阿密酒店画的立面。路面、人行道和外墙用了 Poly Haven 的沥青、混凝土铺装和灰泥（CC0），部分高楼正面用 ambientCG 的夜景玻璃窗。厂房砖墙、布纹、地面和天空也是 Poly Haven。车、船、棕榈、路灯、手枪仍是 Kenney（CC0），车漆按色板分成漆面、玻璃和橡胶。摩托、直升机和轻航是项目里做的机体。海滩上可以按互动拍一张街景。手机只下更小的地面色图，不加载玻璃幕墙。
+许可和出处写在 [CREDITS.md](CREDITS.md)。角色是 Quaternius Ultimate Animated Characters（CC0），楼是按迈阿密酒店画的立面。路面、人行道和外墙用了 Poly Haven 的沥青、混凝土铺装和灰泥（CC0），部分高楼正面用 ambientCG 的夜景玻璃窗。厂房砖墙、布纹、地面和天空也是 Poly Haven。街上的车是 Quaternius Cars Pack（2018，CC0），夜里车头灯和尾灯会亮。船、棕榈、路灯、手枪仍是 Kenney（CC0）。摩托、直升机和轻航是项目里做的机体。海滩上可以按互动拍一张街景。手机只下更小的地面色图，不加载玻璃幕墙。
 
 ## 本地运行
 

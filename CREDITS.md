@@ -12,9 +12,8 @@
 ## 城市场景道具
 
 - Kenney，CC0。经 [shorepine/kenney](https://github.com/shorepine/kenney) 镜像。
-- 车：City Kit / Car Kit 的 sedan、suv、hatchback-sports、police、taxi、race、sedan-sports（橙焰超跑）。
 - 船：boat-speed-a。棕榈：tree_palmTall、tree_palmDetailedTall。路灯和路牌、遮阳棚、太阳伞、手枪。
-- 这些 GLB 引用各自目录里的 `Textures/colormap.png`。
+- 船、棕榈、路灯、路牌、遮阳棚、太阳伞、手枪的 GLB 引用各自目录里的 `Textures/colormap.png`。
 
 ## 地面、墙面和天空
 
@@ -32,7 +31,15 @@ Poly Haven，CC0。作者见各资产页。
 - 裤装 [denim_fabric](https://polyhaven.com/a/denim_fabric) 1K，裁掉中缝并去色后压成 512 JPEG，只留斜纹明暗，裤色仍由角色配色相乘。
 - 日照 [kloofendal_48d_partly_cloudy_puresky](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) 1K HDR，Greg Zaal。作环境反射。旧的 `venice_sunset` 1K HDR 仍留在仓库里作备用。
 
-角色模型本身没有 UV，仍是同一套 Quaternius 骨骼，没有换成更大的人体。服装贴图用模型局部坐标现算三平面 UV。车还是 Kenney 的低模，加载时按色板拆成漆面、玻璃和橡胶，让天空能映上去，不另下一套车模。地面贴图仍是 JPEG。手机不下载 HDR，也不下载泛光和 FXAA 那一段脚本。手机关掉阴影、泛光、FXAA 和车身环境反射，远处楼换成色块，路灯杆和遮阳棚不加载，楼立面画布也更小，塔楼阳台和厂房窗只在桌面精度里加。角色文件去掉了用不到的动作片段。行人模型在进入游戏后再加载。
+角色模型本身没有 UV，仍是同一套 Quaternius 骨骼，没有换成更大的人体。服装贴图用模型局部坐标现算三平面 UV。街上的车换成 Quaternius 2018 年 Cars Pack 的 CC0 低模（见下），没有贴图，体积比原来的 Kenney 车略小。加载时把漆面、玻璃、轮胎拆开，车头灯、尾灯和警车顶灯按昼夜发光。碰撞长度和驾驶参数没改。地面贴图仍是 JPEG。手机不下载 HDR，也不下载泛光和 FXAA 那一段脚本。手机关掉阴影、泛光、FXAA 和车身环境反射，远处楼换成色块，路灯杆和遮阳棚不加载，楼立面画布也更小，塔楼阳台和厂房窗只在桌面精度里加。角色文件去掉了用不到的动作片段。行人模型在进入游戏后再加载。
+
+## 车辆
+
+- Quaternius，[Cars Pack](https://quaternius.com/packs/cars.html)（2018 年 11 月，Realistic Car Pack），[CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。itch 页同样标明 CC0：<https://quaternius.itch.io/lowpoly-cars>。
+- 这是旧的 CC0 包，不是后来的 Quaternius Asset License。许可原文随包里的 `License.txt`。
+- 文件来自 Poly Pizza 上同一作者、同一 CC0 声明的 GLB，并与包内许可核对过：NormalCar1、NormalCar2、SUV、Taxi、SportsCar、SportsCar2、Cop。
+- 对应关系：街车 sedan、橙焰超跑 sedan-sports、SUV、出租车、运动车 hatchback-sports、赛车 race、警车 police。橙焰超跑在加载时把车身改成橙色。
+- 模型不带贴图。前灯、尾灯和警车蓝灯是材质自带的色块，夜里提高自发光。手机和桌面用同一套几何，没有第二套贴图。
 
 地盘旗帜、帮派绶带、行人帽子和背包是项目内用基础几何做的，没有新增外部模型，首屏仍只先加载男性角色。联机挥手时头顶多一个项目内画的手势，不另拉素材。
 

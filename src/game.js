@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createUI } from './ui.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { loadExtraPeople, loadGameAssets } from './assets.js';
+import { loadExtraPeople, loadGameAssets, setCarLamps } from './assets.js';
 import { buildWorld } from './world.js';
 import { createActor, dressGang, dressPed, dressShades, locomotion } from './actors.js';
 import { buildBike, buildHeli, buildPlane, spinParts } from './rides.js';
@@ -1858,8 +1858,11 @@ export class Game {
   syncActors(dt) {
     const step = this.mode === 'play' ? dt : 0;
     if (this.vehicle) {
-      const sink = this.vehicle.kind === 'car' ? -0.55 : 0;
-      this.actor.model.position.set(0, this.vehicle.def.seat + sink, 0.05);
+      const car = this.vehicle.kind === 'car';
+      const roof = this.vehicle.mesh.userData.roof || 1.6;
+      const fit = car ? Math.min(0.72, Math.max(0.4, (roof - 0.32) / 2.35)) : 1;
+      this.actor.model.scale.setScalar(fit);
+      this.actor.model.position.set(0, car ? 0.06 : this.vehicle.def.seat, car ? 0.18 : 0.05);
       this.actor.model.rotation.set(0, 0, 0);
       const seated = this.actor.current === 'SitDown' || this.actor.current === 'Idle' || this.actor.current === 'Death';
       if (this.animLock <= 0 && !seated) {
@@ -1867,6 +1870,7 @@ export class Game {
       }
     } else {
       if (this.actor.model.parent !== this.scene) this.scene.add(this.actor.model);
+      if (this.actor.model.scale.x !== 1) this.actor.model.scale.setScalar(1);
       this.actor.model.position.set(this.player.x, this.player.y, this.player.z);
       this.actor.model.rotation.set(0, this.player.yaw, 0);
       if (this.downTimer <= 0) locomotion(this.actor, this.player.speed, this.animLock);
@@ -2001,6 +2005,7 @@ export class Game {
       sun: this.sky.material.uniforms.uSun.value,
       horizon,
     });
+    setCarLamps(night);
   }
 
   updateHud(dt) {
@@ -2248,6 +2253,7 @@ export class Game {
       z = car.z - Math.cos(side) * 2.4;
     }
     this.scene.add(this.actor.model);
+    this.actor.model.scale.setScalar(1);
     this.player.x = x;
     this.player.z = z;
     this.player.y = 0;
@@ -4988,6 +4994,7 @@ export class Game {
     if (remote.shown === remote.kind) return;
     if (remote.car) {
       this.scene.add(remote.actor.model);
+      remote.actor.model.scale.setScalar(1);
       remote.car.removeFromParent();
       remote.car = null;
     }
@@ -5001,7 +5008,10 @@ export class Game {
     });
     this.scene.add(mesh);
     mesh.add(remote.actor.model);
-    remote.actor.model.position.set(0, key === 'bike' ? 0.55 : 0.15, 0.05);
+    const roof = mesh.userData.roof || 1.6;
+    const fit = key === 'sedan' ? Math.min(0.72, Math.max(0.4, (roof - 0.32) / 2.35)) : 1;
+    remote.actor.model.scale.setScalar(fit);
+    remote.actor.model.position.set(0, key === 'bike' ? 0.55 : (key === 'sedan' ? 0.06 : 0.15), key === 'sedan' ? 0.18 : 0.05);
     remote.tag.position.y = 3.2;
     remote.car = mesh;
   }
