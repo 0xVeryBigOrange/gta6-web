@@ -449,7 +449,6 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0);
     const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
     groundCenter(root, { axis: 'z', value: length });
-    root.userData.roof = new THREE.Box3().setFromObject(root).max.y;
     cars[name] = root;
   }
 

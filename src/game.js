@@ -1859,8 +1859,7 @@ export class Game {
     const step = this.mode === 'play' ? dt : 0;
     if (this.vehicle) {
       const car = this.vehicle.kind === 'car';
-      const roof = this.vehicle.mesh.userData.roof || 1.6;
-      const fit = car ? Math.min(0.72, Math.max(0.4, (roof - 0.32) / 2.35)) : 1;
+      const fit = car ? 0.36 : 1;
       this.actor.model.scale.setScalar(fit);
       this.actor.model.position.set(0, car ? 0.06 : this.vehicle.def.seat, car ? 0.18 : 0.05);
       this.actor.model.rotation.set(0, 0, 0);
@@ -5008,8 +5007,7 @@ export class Game {
     });
     this.scene.add(mesh);
     mesh.add(remote.actor.model);
-    const roof = mesh.userData.roof || 1.6;
-    const fit = key === 'sedan' ? Math.min(0.72, Math.max(0.4, (roof - 0.32) / 2.35)) : 1;
+    const fit = key === 'sedan' ? 0.36 : 1;
     remote.actor.model.scale.setScalar(fit);
     remote.actor.model.position.set(0, key === 'bike' ? 0.55 : (key === 'sedan' ? 0.06 : 0.15), key === 'sedan' ? 0.18 : 0.05);
     remote.tag.position.y = 3.2;
