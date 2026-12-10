@@ -211,22 +211,66 @@ function carResponseMaps(source) {
   return pack;
 }
 
-function finishCar(root) {
+const carLamps = [];
+
+const LAMP_KIND = {
+  Headlights: 'head',
+  WhiteLights: 'head',
+  TailLights: 'tail',
+  BlueLights: 'blue',
+};
+
+function finishCar(root, paint = 0) {
+  const seen = new Set();
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
-      if (!mat?.map) continue;
-      const maps = carResponseMaps(mat.map);
-      if (!maps) continue;
-      mat.roughnessMap = maps.rough;
-      mat.metalnessMap = maps.metal;
-      mat.roughness = 1;
-      mat.metalness = 1;
-      if ('envMapIntensity' in mat) mat.envMapIntensity = 1.05;
+      if (!mat || seen.has(mat)) continue;
+      seen.add(mat);
+      const name = mat.name || '';
+      const lamp = LAMP_KIND[name];
+      if (mat.map) {
+        const maps = carResponseMaps(mat.map);
+        if (maps) {
+          mat.roughnessMap = maps.rough;
+          mat.metalnessMap = maps.metal;
+          mat.roughness = 1;
+          mat.metalness = 1;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 1.05;
+        }
+      } else if (lamp && mat.emissive) {
+        mat.emissive.copy(mat.color);
+        mat.emissiveIntensity = 0.2;
+        mat.toneMapped = true;
+        carLamps.push({ mat, kind: lamp });
+      } else if (name === 'Windows') {
+        mat.color.set(0x243246);
+        mat.roughness = 0.08;
+        mat.metalness = 0.72;
+        if ('envMapIntensity' in mat) mat.envMapIntensity = 1.15;
+      } else if (name === 'Black' || name === 'Grey') {
+        mat.roughness = 0.92;
+        mat.metalness = 0.04;
+      } else if (mat.color) {
+        if (paint && (name === 'LightBlue' || name === 'Blue' || name === 'White' || name === 'Orange')) mat.color.set(paint);
+        mat.roughness = 0.38;
+        mat.metalness = 0.28;
+        if ('envMapIntensity' in mat) mat.envMapIntensity = 0.85;
+      }
       mat.needsUpdate = true;
     }
   });
+}
+
+export function setCarLamps(night) {
+  const glow = Math.max(0, Math.min(1, night));
+  const pulse = Math.sin(performance.now() * 0.012) > 0 ? 1 : 0.08;
+  for (const lamp of carLamps) {
+    if (lamp.kind === 'head') lamp.mat.emissiveIntensity = 0.04 + glow * glow * 3.1;
+    else if (lamp.kind === 'tail') lamp.mat.emissiveIntensity = 0.22 + glow * 2.1;
+    else lamp.mat.emissiveIntensity = (0.35 + glow * 2.4) * pulse;
+  }
 }
 
 function tuneStatic(root, veg = false) {
@@ -402,9 +446,10 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   for (const name of carFiles) {
     const root = loaded[`car:${name}`].scene.clone(true);
     tuneStatic(root);
-    finishCar(root);
+    finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0);
     const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
     groundCenter(root, { axis: 'z', value: length });
+    root.userData.roof = new THREE.Box3().setFromObject(root).max.y;
     cars[name] = root;
   }
 
