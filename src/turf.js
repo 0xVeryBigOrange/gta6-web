@@ -5,6 +5,7 @@ export const GANGS = {
   short: { id: 'short', name: '空头帮', color: '#ff4fad', hex: 0xff4fad },
   mine: { id: 'mine', name: '矿工帮', color: '#3ec6ff', hex: 0x3ec6ff },
   doge: { id: 'doge', name: '土狗帮', color: '#e7c15a', hex: 0xe7c15a },
+  leek: { id: 'leek', name: '割韭菜帮', color: '#3dcc5c', hex: 0x3dcc5c },
 };
 
 export const HOME_TURF = 'safe';
@@ -95,6 +96,20 @@ export const TURFS = [
     income: 48,
     prize: 1300,
   },
+  {
+    id: 'leek',
+    name: '韭菜田',
+    gang: 'leek',
+    hold: true,
+    x: 87,
+    z: 140,
+    hw: 20,
+    hd: 18,
+    flag: { x: 96, z: 132 },
+    income: 46,
+    prize: 1600,
+    orng: 220,
+  },
 ];
 
 const KNOWN = new Set(TURFS.map((turf) => turf.id));
@@ -146,6 +161,19 @@ export function outsideTurf(turf, x, z) {
 
 export function waveSize(low) {
   return low ? 4 : 5;
+}
+
+export function holdNeed(phone) {
+  return phone ? 12 : 18;
+}
+
+export function holdWaves() {
+  return 2;
+}
+
+export function holdWaveSize(phone, index) {
+  if (phone) return 2;
+  return index === 0 ? 4 : 3;
 }
 
 export function wavePoints(turf, count) {

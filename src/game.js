@@ -50,6 +50,9 @@ import {
   TURFS,
   flagHere,
   gangOf,
+  holdNeed,
+  holdWaveSize,
+  holdWaves,
   incomePerMin,
   outsideTurf,
   readTurf,
@@ -324,6 +327,7 @@ export class Game {
       progress: () => this.progress,
       startRace: (id) => this.beginRace(id),
       startWar: (id) => this.beginWar(id || 'west'),
+      startLeek: () => this.debugStartLeek(),
       forceRaid: () => this.beginRaid(true),
       killGang: () => {
         for (const npc of this.gang || []) {
@@ -1340,11 +1344,12 @@ export class Game {
       } else if (hostile && !this.freezePolice) {
         const toward = Math.atan2(focus.x - npc.x, focus.z - npc.z);
         npc.yaw = toward;
-        if (d > 12 && npc.armed) this.stepNpc(npc, toward, 4.4, dt);
+        const chase = npc.slow ? 2.5 : 4.4;
+        if (d > 12 && npc.armed) this.stepNpc(npc, toward, chase, dt);
         else if (d > 2.1 && !npc.armed) this.stepNpc(npc, toward, 4.6, dt);
         else npc.speed = 0;
         if (npc.armed && d < 26 && npc.shootCd <= 0 && this.clearLos(npc.x, npc.z, focus.x, focus.z)) {
-          npc.shootCd = npc.team === 'gang' ? 1.35 : 0.95;
+          npc.shootCd = npc.team === 'gang' ? (npc.slow ? 2.05 : 1.35) : 0.95;
           npc.actor.play('Shoot_OneHanded', { once: true, fade: 0.05 });
           npc.animLock = 0.35;
           this.spark(focus.x, 1.2, focus.z);
@@ -2898,6 +2903,7 @@ export class Game {
       const ring = new THREE.Mesh(new THREE.TorusGeometry(5.2, 0.16, 6, 20), ringMat);
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 0.22;
+      if (turf.hold) ring.scale.setScalar(Math.max(turf.hw, turf.hd) / 5.2);
       group.add(pole, cloth, ring);
       group.position.set(turf.flag.x, 0, turf.flag.z);
       this.scene.add(group);
@@ -2967,8 +2973,10 @@ export class Game {
 
   abortTurf(reason) {
     const busy = this.war || this.raid || (this.gang || []).some((npc) => npc.alive);
+    const holding = this.war && turfById(this.war.id)?.hold;
     this.war = null;
     this.raid = null;
+    if (holding) this.leekCool = this.time + 20;
     if (busy) this.clearGang();
     if (busy) this.objectiveSig = '';
     if (reason) this.ui.toast(reason);
@@ -3018,6 +3026,16 @@ export class Game {
       return;
     }
     if (this.fare || this.hail) this.clearFare('要开打了，乘客跑了');
+    if (turf.hold) {
+      const phone = this.phoneLayout();
+      this.war = { id: turf.id, leash: 0, wave: 0, waves: holdWaves(), hold: 0, need: holdNeed(phone), gap: 0 };
+      this.spawnHoldWave(turf, 0);
+      this.invuln = Math.max(this.invuln, 1.1);
+      this.objectiveSig = '';
+      this.audio.resume();
+      this.ui.toast(`割韭菜帮占着${turf.name}。清掉两波，再在街区内站住`);
+      return;
+    }
     this.spawnWave(turf);
     this.war = { id: turf.id, leash: 0 };
     this.invuln = Math.max(this.invuln, 1.1);
@@ -3038,8 +3056,53 @@ export class Game {
         npc.actor.model.visible = false;
         return;
       }
+      npc.slow = false;
       this.placeGang(npc, points[index].x, points[index].z, hex, turf);
     });
+  }
+
+  phoneLayout() {
+    return this.layoutMode === 'port' || this.layoutMode === 'land';
+  }
+
+  holdBox(turf) {
+    if (!turf?.hold || !this.phoneLayout()) return turf;
+    return { ...turf, hw: turf.hw + 10, hd: turf.hd + 8 };
+  }
+
+  spawnHoldWave(turf, index) {
+    this.ensureGang();
+    const phone = this.phoneLayout();
+    const count = holdWaveSize(phone, index);
+    const points = wavePoints(turf, count);
+    const hex = gangOf(turf.gang).hex;
+    this.gang.forEach((npc, i) => {
+      if (i >= count) {
+        npc.alive = false;
+        npc.active = false;
+        npc.slow = false;
+        npc.actor.model.visible = false;
+        return;
+      }
+      npc.slow = phone;
+      this.placeGang(npc, points[i].x, points[i].z, hex, turf);
+      if (phone) npc.hp = 40;
+    });
+  }
+
+  debugStartLeek() {
+    const turf = turfById('leek');
+    if (!turf) return;
+    this.guideStep = 99;
+    this.mission = null;
+    this.race = null;
+    this.war = null;
+    this.raid = null;
+    this.leekCool = 0;
+    if (this.vehicle) this.exitVehicle();
+    this.teleport(turf.flag.x, turf.flag.z + 3, 0);
+    this.turf.owned.delete(turf.id);
+    this.beginWar(turf.id);
   }
 
   finishCapture(turf) {
@@ -3049,13 +3112,17 @@ export class Game {
     this.clearGang();
     this.refreshFlags();
     this.usd += turf.prize;
+    if (turf.orng) this.bal.ORNG += turf.orng;
     this.rep += 28;
     this.walletSig = '';
     this.objectiveSig = '';
     this.raidClock = 75;
+    if (turf.hold) this.leekCool = this.time + 25;
     this.audio.success();
-    this.ui.toast(`${turf.name}插上橙焰旗，+${fmtUsd(turf.prize)}，每分钟约 $${incomePerMin(this.turf.owned)}`);
+    const orngBit = turf.orng ? `，+${turf.orng} ORNG` : '';
+    this.ui.toast(`${turf.name}插上橙焰旗，+${fmtUsd(turf.prize)}${orngBit}，每分钟约 $${incomePerMin(this.turf.owned)}`);
     this.noteTrack('turf', 1, { turfHeld: this.heldCount() });
+    if (turf.hold) this.noteTrack('occupy', 1, { turfHeld: this.heldCount() });
   }
 
   beginRaid(force = false) {
@@ -3095,6 +3162,7 @@ export class Game {
       return;
     }
     this.turf.owned.delete(turf.id);
+    if (turf.hold) this.leekCool = this.time + 18;
     this.refreshFlags();
     this.audio.fail();
     this.ui.toast(`${gangOf(turf.gang).name}夺回了${turf.name}`);
@@ -3116,6 +3184,8 @@ export class Game {
       return;
     }
     if (this.mission || this.race || this.guideStep < GUIDE.length || this.player.hp <= 0) return;
+    this.maybeLeek();
+    if (this.war) return;
     this.raidClock -= dt;
     if (this.raidClock <= 0) this.beginRaid(false);
   }
@@ -3134,6 +3204,22 @@ export class Game {
     this.save();
   }
 
+  maybeLeek() {
+    if (this.war || this.raid || this.time < (this.leekCool || 0)) return;
+    const turf = turfById('leek');
+    if (!turf || this.ownsTurf(turf.id)) return;
+    const here = this.focus();
+    if (outsideTurf(this.holdBox(turf), here.x, here.z) > 0) return;
+    if (this.vehicle) {
+      if (this.time - (this.leekHint || 0) > 6) {
+        this.leekHint = this.time;
+        this.ui.toast('下车才能抢割韭菜帮的街区');
+      }
+      return;
+    }
+    this.beginWar(turf.id);
+  }
+
   tickWar(dt) {
     const turf = turfById(this.war.id);
     if (!turf) {
@@ -3141,6 +3227,10 @@ export class Game {
       return;
     }
     if (this.player.hp <= 0) return;
+    if (turf.hold) {
+      this.tickHold(dt, turf);
+      return;
+    }
     if (this.gangAlive() <= 0) {
       this.war.hold = (this.war.hold || 0) + dt;
       if (this.war.hold > 0.65) this.finishCapture(turf);
@@ -3154,6 +3244,37 @@ export class Game {
       return;
     }
     this.showMarker(turf.flag, `地盘战 · ${turf.name} · 还剩 ${this.gangAlive()} 人 · ${gangOf(turf.gang).name}`);
+  }
+
+  tickHold(dt, turf) {
+    const gang = gangOf(turf.gang).name;
+    if (this.gangAlive() > 0) {
+      this.showMarker(turf.flag, `${turf.name} · 第 ${this.war.wave + 1}/${this.war.waves} 波 · 还剩 ${this.gangAlive()} 人 · ${gang}`);
+      return;
+    }
+    if (this.war.wave < this.war.waves - 1) {
+      this.war.gap = (this.war.gap || 0) + dt;
+      this.showMarker(turf.flag, `${turf.name} · 下一波要来了`);
+      if (this.war.gap > 1.1) {
+        this.war.wave += 1;
+        this.war.gap = 0;
+        this.spawnHoldWave(turf, this.war.wave);
+      }
+      return;
+    }
+    const here = this.focus();
+    const inside = outsideTurf(this.holdBox(turf), here.x, here.z) <= 0;
+    if (inside) this.war.hold += dt;
+    const left = Math.max(0, this.war.need - this.war.hold);
+    if (left <= 0) {
+      this.finishCapture(turf);
+      return;
+    }
+    const remain = Math.ceil(left);
+    this.showMarker(
+      turf.flag,
+      inside ? `${turf.name} · 站住还剩 ${remain}s` : `${turf.name} · 回到街区内，计时暂停 · ${remain}s`,
+    );
   }
 
   tickRaid(dt) {
