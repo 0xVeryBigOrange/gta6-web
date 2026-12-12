@@ -7,6 +7,22 @@ export const GUIDE = [
   { id: 'job', text: '教程 4/4 · 按 E。然后按 M 接任务，或去 ATM、竞速、出租。', x: 58, z: 0, r: 7, until: 'interact' },
 ];
 
+export const HEIST = {
+  x: 28,
+  z: -112,
+  r: 6,
+  rPhone: 9,
+  crack: 8,
+  crackPhone: 6,
+  escape: 70,
+  escapePhone: 95,
+  drop: { x: 0, z: -58, r: 8, rPhone: 12 },
+  car: { x: 42, z: -116, yaw: Math.PI / 2 },
+  prize: 2200,
+  orng: 240,
+  stars: 3,
+};
+
 export const ACTIVITIES = [
   { id: 'atm-west', kind: 'atm', name: '西区加密 ATM', x: -96, z: 36, r: 3.4 },
   { id: 'atm-beach', kind: 'atm', name: '海滩 ATM', x: 148, z: 206, r: 3.4 },
@@ -22,6 +38,7 @@ export const ACTIVITIES = [
   { id: 'liq-desk', kind: 'liq', name: '爆仓追缴', x: -108, z: 18, r: 6 },
   { id: 'seed-desk', kind: 'seed', name: '种子押运', x: 168, z: -88, r: 7 },
   { id: 'rug-desk', kind: 'rug', name: '跑路出海', x: -174, z: 150, r: 8 },
+  { id: 'heist-cold', kind: 'heist', name: '冷柜金库', x: 28, z: -112, r: 6, rPhone: 9 },
 ];
 
 const DAILY = [

@@ -20,6 +20,7 @@ export const QUEST_POOL = [
   { id: 'seed', name: '把种子短语送回安全屋', need: 1, reward: 1100, track: 'seed' },
   { id: 'rug', name: '把跑路账本交到外海', need: 1, reward: 1200, track: 'rug' },
   { id: 'chain', name: '跑完一圈链上竞速', need: 1, reward: 900, track: 'chain' },
+  { id: 'heist', name: '完成一次抢劫', need: 1, reward: 1100, track: 'heist' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -49,6 +50,7 @@ export const ACHIEVEMENTS = [
   { id: 'block', name: '三条街', desc: '同时占住 3 块地盘', stat: 'turfHeld', need: 3, reward: 1200 },
   { id: 'hold', name: '守住了', desc: '打退一次地盘反攻', stat: 'defends', need: 1, reward: 800 },
   { id: 'leek', name: '割了一茬', desc: '占领割韭菜帮的韭菜田', stat: 'occupies', need: 1, reward: 800 },
+  { id: 'multisig', name: '多签开了', desc: '完成一次冷柜所金库抢劫', stat: 'heists', need: 1, reward: 900 },
   { id: 'drop_bag', name: '先到先得', desc: '抢走一次空投', stat: 'airdrops', need: 1, reward: 600 },
   { id: 'dip', name: '闪崩抄底', desc: '在闪崩时于交易所抄底', stat: 'crashes', need: 1, reward: 700 },
   { id: 'shout', name: '喊单一声', desc: '参加一次街头拉盘', stat: 'pumps', need: 1, reward: 650 },
@@ -83,6 +85,7 @@ const TRACK_STAT = {
   raid: 'raids',
   getaway: 'getaways',
   bell: 'bells',
+  heist: 'heists',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -118,6 +121,7 @@ export function emptyStats() {
     raids: 0,
     getaways: 0,
     bells: 0,
+    heists: 0,
   };
 }
 
