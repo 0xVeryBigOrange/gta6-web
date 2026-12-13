@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createUI } from './ui.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
-import { loadExtraPeople, loadGameAssets, setCarLamps } from './assets.js';
+import { loadExtraCars, loadExtraPeople, loadGameAssets, setCarLamps } from './assets.js';
 import { buildWorld } from './world.js';
 import { createActor, dressGang, dressPed, dressShades, locomotion } from './actors.js';
 import { buildBike, buildHeli, buildPlane, spinParts } from './rides.js';
@@ -61,20 +61,7 @@ import {
   waveSize,
 } from './turf.js';
 import { ACHIEVEMENTS, freshQuests, gameDay, grantProgress, questById, restoreProgress } from './progress.js';
-import {
-  cloud,
-  createProfile,
-  fetchBoard,
-  fetchProfile,
-  fetchRank,
-  fetchScore,
-  joinWorld,
-  pushScore,
-  signIn,
-  signOut,
-  signUp,
-  validNick,
-} from './cloud.js';
+import { QUALITY_LABEL, TIER_CAPS, readQualityPref, resolveBoot, writeQualityPref } from './quality.js';
 import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tintActor } from './story.js';
 import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
 import { LIQ_HOME, pickLiqStart } from './liq.js';
@@ -234,6 +221,7 @@ export class Game {
       this.ui.toast('已写入本地存档');
     };
     this.ui.onToggleSound = () => this.ui.setSoundLabel(this.audio.toggle());
+    this.ui.onCycleQuality = () => this.cycleQuality();
     this.ui.onOpenExchange = () => this.openModal('exchange');
     this.ui.onTrade = (id, side, amount) => this.trade(id, side, amount);
     this.ui.onExTab = (tab) => {
@@ -355,6 +343,15 @@ export class Game {
         wanted: this.wanted,
         heists: this.progress?.stats?.heists || 0,
       }),
+      qualityState: () => ({
+        pref: this.qualityPref,
+        tier: this.tier,
+        assets: this.assetPack,
+        dpr: this.renderer?.getPixelRatio?.() || 0,
+        shadows: !!this.renderer?.shadowMap?.enabled,
+        far: this.camera?.far || 0,
+        composer: !!this.useComposer,
+      }),
       raceState: () => ({
         on: !!this.race,
         id: this.race?.track?.id || '',
@@ -406,23 +403,33 @@ export class Game {
   async boot() {
     this.bootAt = performance.now();
     this.setupThree();
-    const composerPromise = this.quality === 'high' ? this.attachComposer() : null;
+    const composerPromise = this.tier === 'high' && !this.phoneBoot ? this.attachComposer() : null;
     try {
-      this.assets = await loadGameAssets(this.renderer, (text) => this.ui.setBoot(true, text), this.quality);
+      this.assets = await loadGameAssets(this.renderer, (text) => this.ui.setBoot(true, text), this.assetPack);
       if (composerPromise) await composerPromise;
     } catch (error) {
       this.ui.setBoot(true, '城区加载失败');
       throw error;
     }
     if (this.assets.environment) this.scene.environment = this.assets.environment;
-    this.world = buildWorld(this.scene, this.assets, this.quality);
+    this.world = buildWorld(this.scene, this.assets, this.assetPack);
+    this.world.setSight?.(TIER_CAPS[this.tier]);
     this.prepareTemplates();
     this.spawnCast();
     this.ready = true;
     this.bootMs = Math.round(performance.now() - this.bootAt);
+    const rows = performance.getEntriesByType('resource');
+    this.bootSnap = {
+      req: rows.length,
+      transfer: rows.reduce((sum, row) => sum + (row.transferSize || 0), 0),
+      js: rows.filter((row) => row.name.endsWith('.js')).map((row) => row.name.split('/').pop()),
+      glb: rows.filter((row) => row.name.endsWith('.glb')).map((row) => row.name.split('/').pop()),
+    };
     this.mode = 'title';
     this.ui.setBoot(false);
     this.ui.showTitle();
+    this.ui.setQualityLabel(this.qualityPref);
+    this.finishFleet();
     this.pushPrices();
     refreshPrices(this.rng).then(() => {
       if (this.mode !== 'boot') this.pushPrices();
@@ -434,6 +441,13 @@ export class Game {
 
   setupThree() {
     const lite = window.innerWidth <= 700 || (window.innerHeight <= 520 && window.innerWidth <= 1100);
+    this.phoneBoot = lite;
+    this.qualityPref = readQualityPref();
+    const boot = resolveBoot(this.qualityPref, lite);
+    this.tier = boot.tier;
+    this.assetPack = boot.assets;
+    this.dprCut = 1;
+    this.qSamples = [];
     this.quality = lite ? 'low' : 'high';
     this.scene = new THREE.Scene();
     this.scene.environmentIntensity = 1;
@@ -441,7 +455,7 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, lite ? 1100 : 2200);
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.ui.canvas,
-      antialias: !lite,
+      antialias: !lite && this.tier === 'high',
       powerPreference: 'high-performance',
       preserveDrawingBuffer: false,
     });
@@ -559,48 +573,156 @@ export class Game {
         this.camera.fov = 62;
       }
     }
-    this.camera.far = phone ? 1100 : 2200;
+    const spec = TIER_CAPS[this.tier] || TIER_CAPS.low;
+    let far = spec.far;
+    let dprCap = spec.dpr * (this.dprCut || 1);
+    let shadow = spec.shadow;
+    if (phone) {
+      dprCap = Math.min(dprCap, 1);
+      far = this.tier === 'low' ? 1100 : Math.min(far, 1400);
+      shadow = Math.min(shadow, 1024);
+    }
+    if (far < 1000) far = 1100;
+    this.camera.far = far;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const cap = phone ? 1 : 1.35;
-    const ratio = Math.min(window.devicePixelRatio || 1, cap);
+    const ratio = Math.min(window.devicePixelRatio || 1, dprCap);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
-    if (this.composer) {
-      this.composer.setPixelRatio(ratio);
-      this.composer.setSize(w, h);
+    this.renderer.shadowMap.enabled = !!spec.shadows && !(phone && this.tier === 'low');
+    if (this.sun) {
+      this.sun.castShadow = this.renderer.shadowMap.enabled;
+      const span = phone ? Math.min(spec.span, 48) : spec.span;
+      this.sun.shadow.camera.left = -span;
+      this.sun.shadow.camera.right = span;
+      this.sun.shadow.camera.top = span;
+      this.sun.shadow.camera.bottom = -span;
+      this.sun.shadow.camera.updateProjectionMatrix();
     }
-    const shadow = phone ? 256 : 2048;
+    if (this.scene?.fog) this.scene.fog.density = spec.fog;
     if (this.sun.shadow.mapSize.x !== shadow) {
       this.sun.shadow.mapSize.set(shadow, shadow);
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
     }
+    const bloomOn = !phone && this.tier === 'high';
+    this.useComposer = !!(this.composer && bloomOn);
+    if (this.composer) {
+      this.composer.setPixelRatio(ratio);
+      this.composer.setSize(w, h);
+    }
     if (this.bloom) {
-      this.bloom.strength = phone ? 0 : 0.34;
-      this.bloom.enabled = !phone;
+      this.bloom.strength = bloomOn ? spec.bloom : 0;
+      this.bloom.enabled = bloomOn;
     }
     if (this.fxaa) {
-      this.fxaa.enabled = !phone;
+      this.fxaa.enabled = bloomOn;
       this.fxaa.uniforms.resolution.value.set(1 / (w * ratio), 1 / (h * ratio));
     }
-    this.renderer.toneMappingExposure = phone ? 1.18 : 1.02;
+    this.renderer.toneMappingExposure = spec.exposure;
   }
 
   prepareTemplates() {
     this.templates = {
       sedan: this.assets.cars.sedan,
-      suv: this.assets.cars.suv,
-      sport: this.assets.cars['hatchback-sports'],
-      taxi: this.assets.cars.taxi,
-      race: this.assets.cars.race,
-      flame: this.assets.cars['sedan-sports'],
-      police: this.assets.cars.police,
-      boat: this.assets.boat,
       bike: buildBike(),
       heli: buildHeli(),
       plane: buildPlane(),
     };
+    this.adoptExtraTemplates();
+  }
+
+  adoptExtraTemplates() {
+    const cars = this.assets?.cars || {};
+    const map = {
+      suv: 'suv',
+      sport: 'hatchback-sports',
+      taxi: 'taxi',
+      race: 'race',
+      flame: 'sedan-sports',
+      police: 'police',
+    };
+    for (const [id, key] of Object.entries(map)) {
+      if (cars[key]) this.templates[id] = cars[key];
+    }
+    if (this.assets?.boat) this.templates.boat = this.assets.boat;
+    this.ensureSkiff();
+  }
+
+  ensureSkiff() {
+    if (this.skiff || !this.templates?.boat) return;
+    const skiff = this.templates.boat.clone(true);
+    skiff.traverse((obj) => {
+      if (obj.isMesh) obj.castShadow = false;
+    });
+    this.skiff = skiff;
+    this.scene.add(skiff);
+  }
+
+  finishFleet() {
+    if (this.extraP) return this.extraP;
+    this.extraP = (async () => {
+      try {
+        await loadExtraCars(this.assets);
+        this.adoptExtraTemplates();
+        this.spawnFleet();
+      } catch (error) {
+        console.error(error);
+      }
+    })();
+    return this.extraP;
+  }
+
+  ensureCloud() {
+    if (!this.cloudMod) this.cloudMod = import('./cloud.js');
+    return this.cloudMod;
+  }
+
+  cycleQuality() {
+    const order = ['auto', 'high', 'mid', 'low'];
+    const next = order[(order.indexOf(this.qualityPref) + 1) % order.length];
+    this.qualityPref = next;
+    writeQualityPref(next);
+    this.qSamples = [];
+    this.dprCut = 1;
+    const phone = this.phoneLayout?.() || this.phoneBoot;
+    const tier = next === 'auto' ? resolveBoot('auto', phone).tier : next;
+    this.applyTier(tier);
+    this.ui.setQualityLabel(next);
+    const heavyNow = this.assetPack === 'high';
+    const heavyNext = !phone && (next === 'high' || (next === 'auto' && !phone));
+    this.ui.toast(heavyNow !== heavyNext
+      ? `画质：${QUALITY_LABEL[next]}。贴图下次打开再生效`
+      : `画质：${QUALITY_LABEL[next]}`);
+  }
+
+  applyTier(tier) {
+    if (!TIER_CAPS[tier]) return;
+    this.tier = tier;
+    this.world?.setSight?.(TIER_CAPS[tier]);
+    this.resize();
+  }
+
+  noteQuality(dt) {
+    if (this.qualityPref !== 'auto' || this.mode !== 'play') return;
+    if (!(dt > 0) || dt > 0.2) return;
+    this.qSamples.push(dt);
+    if (this.qSamples.length > 28) this.qSamples.shift();
+    if (this.qSamples.length < 24) return;
+    const avg = this.qSamples.reduce((sum, item) => sum + item, 0) / this.qSamples.length;
+    this.qSamples = [];
+    if (1 / avg >= 26) return;
+    if (this.tier === 'high') {
+      this.applyTier('mid');
+      this.ui.toast('帧率偏低，画质调到中');
+    } else if (this.tier === 'mid') {
+      this.applyTier('low');
+      this.ui.toast('帧率偏低，画质调到低');
+    } else if (this.dprCut > 0.8) {
+      this.dprCut = 0.75;
+      this.applyTier('low');
+      this.ui.toast('帧率偏低，像素比降到 0.75');
+    }
   }
 
   makeVehicle(id, x, z, yaw, flags = {}) {
@@ -703,15 +825,21 @@ export class Game {
     this.rifle.visible = false;
 
     this.makeVehicle('sedan', 4, 40, 0, { personal: true });
+    this.makeVehicle('bike', -50, 22, 0.2, { personal: true });
+    this.makeVehicle('heli', -380, 239, Math.PI / 2, { personal: true });
+    this.makeVehicle('plane', -510, -390, Math.PI / 2, { personal: true });
+    this.spawnDressing();
+  }
+
+  spawnFleet() {
+    if (this.fleetSpawned) return;
+    this.fleetSpawned = true;
     this.makeVehicle('suv', -50, 36, Math.PI, { personal: true });
     this.makeVehicle('sport', -50, 48, Math.PI, { personal: true });
     this.makeVehicle('taxi', -66, 36, 0, { personal: true });
     this.makeVehicle('race', -66, 48, 0, { personal: true });
     this.makeVehicle('flame', -78, 62, Math.PI, { personal: true });
-    this.makeVehicle('bike', -50, 22, 0.2, { personal: true });
     this.makeVehicle('boat', -400, 280, 0.4, { personal: true });
-    this.makeVehicle('heli', -380, 239, Math.PI / 2, { personal: true });
-    this.makeVehicle('plane', -510, -390, Math.PI / 2, { personal: true });
     this.makeVehicle('police', 86, -36, Math.PI, { police: true });
     const lite = this.quality === 'low';
     const trafficN = lite ? 5 : 14;
@@ -750,7 +878,9 @@ export class Game {
       obj.material = mat;
       obj.castShadow = false;
     });
+  }
 
+  spawnDressing() {
     const coinGeo = new THREE.TorusGeometry(0.38, 0.12, 8, 14);
     const drops = [
       { id: 'ORNG', amt: 40 },
@@ -888,7 +1018,8 @@ export class Game {
       this.last = now;
       return;
     }
-    const wall = Math.min(0.05, (now - this.last) / 1000 || 0);
+    const raw = (now - this.last) / 1000 || 0;
+    const wall = Math.min(0.05, raw);
     this.last = now;
     this.frameDt = wall;
     const step = this.mode === 'play' ? wall : 0;
@@ -904,6 +1035,7 @@ export class Game {
       const clock = this.clockLabel();
       this.ui.setFps(`${this.fps} FPS · ${clock}`);
     }
+    this.noteQuality(raw);
   };
 
   clockLabel() {
@@ -1902,7 +2034,7 @@ export class Game {
       npc.actor.model.rotation.y = npc.yaw;
       if (Math.hypot(npc.x - this.player.x, npc.z - this.player.z) < 72) npc.actor.mixer.update(step);
     }
-    const farDist = this.quality === 'low' ? 64 : 200;
+    const farDist = (TIER_CAPS[this.tier] || TIER_CAPS.low).cars;
     for (const v of this.vehicles) {
       if (v.ai && (this.race?.track?.solo || (this.race?.phase !== 'run' && this.race?.phase !== 'count'))) {
         v.mesh.visible = false;
@@ -2876,12 +3008,7 @@ export class Game {
     flyer.add(body, wing);
     this.airliner = flyer;
     this.scene.add(flyer);
-    const skiff = this.templates.boat.clone(true);
-    skiff.traverse((obj) => {
-      if (obj.isMesh) obj.castShadow = false;
-    });
-    this.skiff = skiff;
-    this.scene.add(skiff);
+    this.ensureSkiff();
     this.buildFlags();
   }
 
@@ -4826,6 +4953,8 @@ export class Game {
   }
 
   async bindAccount() {
+    const { cloud } = await this.ensureCloud();
+    this.cloud = cloud;
     const { data } = await cloud.auth.getSession();
     this.session = data.session || null;
     if (this.session) await this.ensureProfile();
@@ -4846,6 +4975,7 @@ export class Game {
   async ensureProfile() {
     const user = this.session?.user;
     if (!user) return;
+    const { fetchProfile, fetchScore, validNick, createProfile } = await this.ensureCloud();
     const got = await fetchProfile(user.id);
     if (got.profile) {
       this.profile = got.profile;
@@ -4867,13 +4997,14 @@ export class Game {
   }
 
   async submitAuth(form) {
+    const cloudApi = await this.ensureCloud();
     if (form.mode === 'nick') {
-      const nick = validNick(form.nickname);
+      const nick = cloudApi.validNick(form.nickname);
       if (!nick || !this.session?.user) {
         this.ui.showAuth('nick', '昵称要 2 到 16 个字，不要带空格。');
         return { error: 'nick' };
       }
-      const made = await createProfile(this.session.user.id, nick, this.colorFor(nick));
+      const made = await cloudApi.createProfile(this.session.user.id, nick, this.colorFor(nick));
       if (made.error) {
         this.ui.showAuth('nick', made.error);
         return made;
@@ -4886,7 +5017,7 @@ export class Game {
       return made;
     }
     if (form.mode === 'register') {
-      const nick = validNick(form.nickname);
+      const nick = cloudApi.validNick(form.nickname);
       if (!nick) {
         this.ui.showAuth('register', '注册时就要定昵称，2 到 16 个字。');
         return { error: 'nick' };
@@ -4895,7 +5026,7 @@ export class Game {
         this.ui.showAuth('register', '密码至少 6 位。');
         return { error: 'password' };
       }
-      const result = await signUp(form.email, form.password, nick);
+      const result = await cloudApi.signUp(form.email, form.password, nick);
       if (result.error) {
         this.ui.showAuth('register', result.error);
         return result;
@@ -4912,7 +5043,7 @@ export class Game {
       this.ui.toast('注册成功');
       return result;
     }
-    const result = await signIn(form.email, form.password);
+    const result = await cloudApi.signIn(form.email, form.password);
     if (result.error) {
       this.ui.showAuth('login', result.error);
       return result;
@@ -4927,6 +5058,7 @@ export class Game {
   }
 
   async logout() {
+    const { signOut } = await this.ensureCloud();
     await signOut();
     this.session = null;
     this.profile = null;
@@ -4982,6 +5114,7 @@ export class Game {
       story_chapter: Math.max(this.storyChapter, floor.story_chapter || 0),
       updated_at: new Date().toISOString(),
     };
+    const { pushScore } = await this.ensureCloud();
     const result = await pushScore(row);
     if (!result.error) this.scoreFloor = row;
   }
@@ -4990,6 +5123,7 @@ export class Game {
     this.boardReturn = this.mode === 'title' || this.mode === 'pause' ? this.mode : 'play';
     this.mode = 'board';
     this.input.exitLock();
+    const { fetchBoard, fetchRank } = await this.ensureCloud();
     const result = await fetchBoard(tab);
     let rank = null;
     if (this.profile && !this.asGuest) {
@@ -5020,6 +5154,7 @@ export class Game {
   async joinPresence() {
     this.leavePresence();
     if (!this.session || !this.profile || this.asGuest) return;
+    const { joinWorld } = await this.ensureCloud();
     const channel = joinWorld(
       this.session.user.id,
       (pose) => this.onPose(pose),
@@ -5033,7 +5168,7 @@ export class Game {
 
   leavePresence() {
     if (this.worldChannel) {
-      cloud.removeChannel(this.worldChannel);
+      this.cloud?.removeChannel(this.worldChannel);
       this.worldChannel = null;
     }
     for (const remote of this.remotes.values()) this.disposeRemote(remote);

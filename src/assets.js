@@ -344,15 +344,51 @@ export async function loadExtraPeople(assets) {
   }));
 }
 
+const CAR_FILES = ['sedan', 'suv', 'hatchback-sports', 'police', 'taxi', 'race', 'sedan-sports'];
+const CRITICAL_CARS = ['sedan'];
+
+function prepCar(scene, name) {
+  const root = scene.clone(true);
+  tuneStatic(root);
+  finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0);
+  const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
+  groundCenter(root, { axis: 'z', value: length });
+  return root;
+}
+
+export async function loadExtraCars(assets, onProgress) {
+  const loader = new GLTFLoader();
+  const jobs = [];
+  for (const name of CAR_FILES) {
+    if (!assets.cars?.[name]) jobs.push({ key: name, url: `${BASE}models/car/${name}.glb` });
+  }
+  if (!assets.boat) jobs.push({ key: 'boat', url: `${BASE}models/watercraft/boat-speed-a.glb` });
+  if (!jobs.length) return assets;
+  let done = 0;
+  await Promise.all(jobs.map(async (job) => {
+    const gltf = await loadGltf(loader, job.url);
+    if (job.key === 'boat') {
+      const boat = gltf.scene.clone(true);
+      tuneStatic(boat);
+      groundCenter(boat, { axis: 'z', value: 6.2 });
+      assets.boat = boat;
+    } else {
+      assets.cars[job.key] = prepCar(gltf.scene, job.key);
+    }
+    done += 1;
+    onProgress?.(`车队 ${done}/${jobs.length}`);
+  }));
+  return assets;
+}
+
 export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   const loader = new GLTFLoader();
   const jobs = [];
   const peopleFiles = ['male'];
-  const carFiles = ['sedan', 'suv', 'hatchback-sports', 'police', 'taxi', 'race', 'sedan-sports'];
+  const carFiles = CRITICAL_CARS;
   const push = (key, url) => jobs.push({ key, url });
   for (const name of peopleFiles) push(`people:${name}`, `${BASE}models/people/${name}.glb`);
   for (const name of carFiles) push(`car:${name}`, `${BASE}models/car/${name}.glb`);
-  push('boat', `${BASE}models/watercraft/boat-speed-a.glb`);
   push('palm', `${BASE}models/nature/tree_palmDetailedTall.glb`);
   push('palmTall', `${BASE}models/nature/tree_palmTall.glb`);
   push('pistol', `${BASE}models/weapon/pistol.glb`);
@@ -443,18 +479,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   }
 
   const cars = {};
-  for (const name of carFiles) {
-    const root = loaded[`car:${name}`].scene.clone(true);
-    tuneStatic(root);
-    finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0);
-    const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
-    groundCenter(root, { axis: 'z', value: length });
-    cars[name] = root;
-  }
-
-  const boat = loaded.boat.scene.clone(true);
-  tuneStatic(boat);
-  groundCenter(boat, { axis: 'z', value: 6.2 });
+  for (const name of carFiles) cars[name] = prepCar(loaded[`car:${name}`].scene, name);
 
   const palm = loaded.palm.scene.clone(true);
   tuneStatic(palm, true);
@@ -506,7 +531,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   return {
     people,
     cars,
-    boat,
+    boat: null,
     surfaces: {
       asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor,
       walkRough, glassEmit, glassNor, glassRough,
