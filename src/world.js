@@ -134,8 +134,10 @@ export function buildWorld(scene, assets, quality = 'high') {
   const root = new THREE.Group();
   root.name = 'city';
   scene.add(root);
-  const detail = quality === 'high' ? 340 : 78;
+  let detail = quality === 'high' ? 340 : 78;
   const lite = quality !== 'high';
+  let seeCity = lite ? 260 : 520;
+  let seeProps = lite ? 110 : 240;
   initFacades(assets.surfaces || {}, quality === 'high' ? 8 : 4, quality);
 
   const chunkOf = (x, z) => {
@@ -724,7 +726,13 @@ export function buildWorld(scene, assets, quality = 'high') {
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   };
-  for (const sign of STREET_SIGNS) {
+  const poleGeo = new THREE.CylinderGeometry(0.06, 0.06, 3.15, 6);
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.5, metalness: 0.35 });
+  const poleMesh = new THREE.InstancedMesh(poleGeo, poleMat, Math.max(1, STREET_SIGNS.length));
+  poleMesh.count = STREET_SIGNS.length;
+  poleMesh.castShadow = false;
+  for (let i = 0; i < STREET_SIGNS.length; i += 1) {
+    const sign = STREET_SIGNS[i];
     const tex = bladeCanvas(sign.text);
     const board = new THREE.Mesh(
       new THREE.PlaneGeometry(3.4, 0.78),
@@ -738,13 +746,15 @@ export function buildWorld(scene, assets, quality = 'high') {
     );
     board.position.set(sign.x, 3.15, sign.z);
     board.rotation.y = sign.yaw;
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.06, 0.06, 3.15, 6),
-      new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.5, metalness: 0.35 }),
-    );
-    pole.position.set(sign.x, 1.5, sign.z);
-    root.add(board, pole);
+    root.add(board);
+    dummy.position.set(sign.x, 1.5, sign.z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    poleMesh.setMatrixAt(i, dummy.matrix);
   }
+  poleMesh.instanceMatrix.needsUpdate = true;
+  root.add(poleMesh);
 
   const kioskMat = new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 0.55, metalness: 0.2 });
   for (const kiosk of KIOSKS) {
@@ -873,6 +883,13 @@ export function buildWorld(scene, assets, quality = 'high') {
       waterMat.uniforms.uSun.value.copy(sun);
       waterMat.uniforms.uHorizon.value.copy(horizon);
     },
+    setSight(spec) {
+      if (!spec) return;
+      if (spec.detail) detail = spec.detail;
+      if (spec.city) seeCity = spec.city;
+      if (spec.props) seeProps = spec.props;
+      lodAt = -1;
+    },
     update(px, pz, time) {
       waterMat.uniforms.uTime.value = time;
       const phase = Math.floor(time * 0.35) % 3;
@@ -896,8 +913,6 @@ export function buildWorld(scene, assets, quality = 'high') {
       lodX = px;
       lodZ = pz;
       lodAt = time;
-      const seeCity = lite ? 260 : 520;
-      const seeProps = lite ? 110 : 240;
       for (const chunk of chunks.values()) {
         const d = Math.hypot(chunk.cx - px, chunk.cz - pz);
         chunk.group.visible = d < seeCity;

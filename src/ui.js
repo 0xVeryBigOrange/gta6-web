@@ -104,6 +104,7 @@ export function createUI(root) {
           <button class="ghost" id="btn-guest" type="button">游客游玩</button>
           <button class="ghost" id="btn-logout" type="button">退出登录</button>
           <button class="ghost" id="btn-help-title" type="button">操作说明</button>
+          <button class="ghost" id="btn-quality-title" type="button">画质：自动</button>
         </div>
         <p class="fine">原创恶搞，与任何游戏发行商无关。角色、楼宇与部分载具使用 CC0 模型。<br/>不连接真实钱包，不涉及真实资金。行情只读，交易发生在本地存档里。</p>
       </div>
@@ -119,6 +120,7 @@ export function createUI(root) {
           <button class="ghost" id="btn-help" type="button">操作说明</button>
           <button class="ghost" id="btn-save" type="button">立即存档</button>
           <button class="ghost" id="btn-sound" type="button">音效：开</button>
+          <button class="ghost" id="btn-quality" type="button">画质：自动</button>
           <button class="ghost" id="btn-quit" type="button">保存并回标题</button>
         </div>
       </div>
@@ -134,7 +136,7 @@ export function createUI(root) {
           <li>直升机：Shift 或空格上升，Ctrl 下降，W/S 前后，A/D 转向</li>
           <li>船只能在海里和港口像样地开</li>
           <li>鼠标左键攻击。1 拳头，2 手枪，3 步枪，R 换弹</li>
-          <li>E：交易所、任务、车行、房产，也可以和故事人物说话。地图上的粉标是地下赛，金标是币安娜北侧的链上竞速，按 E 或互动键发车。链上竞速按黄环跑一圈，只记自己的用时。色块是帮派地盘，走到敌旗按 E 宣战。城东北的绿块是割韭菜帮的韭菜田，走进去会开战，清完两波再在街区内站住，走开会计时暂停。冷柜所侧面的金标是金库抢劫：站在圈里破解多签，离开暂停，再开黄车回安全屋。城里会突然闪崩、空投或拉盘。第十章要踩点、拿切割器、开黄车搬机柜，星星灭了再进安全屋。第十一章去欧意夜市门口的金圈站着敲钟，再开回海滩找汪言。M 任务，J 或「日」打开每日、成就和地盘，H 帮助，Esc 暂停，T 挥手</li>
+          <li>E：交易所、任务、车行、房产，也可以和故事人物说话。地图上的粉标是地下赛，金标是币安娜北侧的链上竞速，按 E 或互动键发车。链上竞速按黄环跑一圈，只记自己的用时。色块是帮派地盘，走到敌旗按 E 宣战。城东北的绿块是割韭菜帮的韭菜田，走进去会开战，清完两波再在街区内站住，走开会计时暂停。冷柜所侧面的金标是金库抢劫：站在圈里破解多签，离开暂停，再开黄车回安全屋。暂停或标题里可以改画质，自动会在帧率偏低时降一档，选择只记在这台设备。城里会突然闪崩、空投或拉盘。第十章要踩点、拿切割器、开黄车搬机柜，星星灭了再进安全屋。第十一章去欧意夜市门口的金圈站着敲钟，再开回海滩找汪言。M 任务，J 或「日」打开每日、成就和地盘，H 帮助，Esc 暂停，T 挥手</li>
           <li>倒下会在橙子医院醒来。手机：左下摇杆移动，右半屏拖动环顾，右侧按钮开火、上车、交互。竖屏能玩，横屏看盘和开车更顺手</li>
         </ul>
         <p class="fine">打开菜单时城市时间会暂停。游客进度留在本地。登录后，净值、声望和故事章节会同步到排行榜。每日三单按新加坡时间零点刷新，成就记在同一份存档里。</p>
@@ -395,6 +397,14 @@ export function createUI(root) {
     syncLayout,
     setSoundLabel(on) {
       $('#btn-sound').textContent = `音效：${on ? '开' : '关'}`;
+    },
+    setQualityLabel(pref) {
+      const label = { auto: '自动', high: '高', mid: '中', low: '低' }[pref] || '自动';
+      const text = `画质：${label}`;
+      const title = $('#btn-quality-title');
+      const pause = $('#btn-quality');
+      if (title) title.textContent = text;
+      if (pause) pause.textContent = text;
     },
     openExchange(model) {
       const body = $('#modal-body');
@@ -1046,6 +1056,8 @@ export function createUI(root) {
   $('#btn-save').onclick = () => api.onSave?.();
   $('#btn-quit').onclick = () => api.onQuit?.();
   $('#btn-sound').onclick = () => api.onToggleSound?.();
+  $('#btn-quality').onclick = () => api.onCycleQuality?.();
+  $('#btn-quality-title').onclick = () => api.onCycleQuality?.();
   $('#wallet-chip').onclick = (event) => {
     event.stopPropagation();
     const open = $('#wallet').classList.toggle('open');
