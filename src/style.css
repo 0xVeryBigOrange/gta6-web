@@ -542,7 +542,7 @@ html.phone .touch-buttons button {
 }
 html.phone #vitals {
   right: calc(10px + var(--sar));
-  bottom: calc(188px + var(--sab));
+  bottom: calc(258px + var(--sab));
   width: 134px;
   padding: 6px 8px;
 }
@@ -671,7 +671,7 @@ html.phone:not(.portrait) .touch-buttons button {
 }
 html.phone:not(.portrait) #vitals {
   width: 180px;
-  bottom: calc(118px + var(--sab));
+  bottom: calc(172px + var(--sab));
 }
 html.phone:not(.portrait) #prompt {
   left: 50%;

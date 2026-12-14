@@ -335,6 +335,14 @@ export class Game {
       spawnSeed: () => this.beginSeed(),
       spawnRug: () => this.beginRug(),
       startHeist: () => this.debugStartHeist(),
+      socialState: () => ({
+        line: this.saySprite?.userData?.line || '',
+        show: !!this.saySprite?.visible,
+        bags: this.giftBags?.length || 0,
+        gifts: this.progress?.stats?.gifts || 0,
+        chats: this.progress?.stats?.chats || 0,
+        usd: this.usd,
+      }),
       heistState: () => ({
         on: !!this.heist,
         phase: this.heist?.phase || '',
@@ -808,6 +816,8 @@ export class Game {
     this.actor = createActor(this.assets.people.male);
     this.waveMark = makeWaveMark();
     this.actor.model.add(this.waveMark);
+    this.saySprite = this.makeSayBubble();
+    this.actor.model.add(this.saySprite);
     this.scene.add(this.actor.model);
     this.gun = this.assets.pistol.clone(true);
     this.gun.position.set(0.02, 0.04, 0.08);
@@ -1140,7 +1150,9 @@ export class Game {
       this.updateGps();
       this.updateCoins();
       this.updateRemotes(dt);
+      this.tickGifts(dt);
       if (this.waveMark) this.waveMark.visible = this.time < (this.waveUntil || 0);
+      if (this.saySprite) this.saySprite.visible = this.time < (this.shoutUntil || 0);
       this.poseTimer += dt;
       if (this.poseTimer > 0.12) {
         this.poseTimer = 0;
@@ -1214,6 +1226,8 @@ export class Game {
     }
     if (this.mode !== 'play') return;
     if (this.input.pressed('KeyT')) this.sendEmote();
+    if (this.input.pressed('KeyY') || this.input.pad.shout) this.shout();
+    if (this.input.pressed('KeyG') || this.input.pad.gift) this.tossGift();
     if (this.input.clicked()) this.input.requestLock();
     if (this.input.pressed('KeyH')) this.ui.showHelp();
     if (this.input.pressed('Escape')) return;
@@ -4851,6 +4865,12 @@ export class Game {
     for (const remote of this.remotes.values()) {
       ctx.fillRect(toX(remote.x) - 2, toY(remote.z) - 2, 4, 4);
     }
+    if (this.giftBags?.length) {
+      ctx.fillStyle = '#ff4d6a';
+      for (const bag of this.giftBags) {
+        ctx.fillRect(toX(bag.x) - 3, toY(bag.z) - 3, 6, 6);
+      }
+    }
     ctx.save();
     ctx.translate(w / 2, h / 2);
     ctx.rotate(-this.camYaw);
@@ -5159,6 +5179,7 @@ export class Game {
       this.session.user.id,
       (pose) => this.onPose(pose),
       (state) => this.onPresence(state),
+      (bag) => this.onGiftBag(bag),
     );
     this.worldChannel = channel;
     channel.subscribe((status) => {
@@ -5177,7 +5198,11 @@ export class Game {
   }
 
   sendPose(track = false) {
-    if (!this.worldChannel || !this.session || !this.profile) return;
+    if (!this.worldChannel || !this.session || !this.profile) {
+      this.emote = '';
+      this.say = '';
+      return;
+    }
     const here = this.focus();
     const payload = {
       id: this.session.user.id,
@@ -5189,10 +5214,146 @@ export class Game {
       yaw: Math.round((this.vehicle?.yaw ?? this.player.yaw) * 100) / 100,
       v: this.vehicle?.kind || '',
       e: this.emote || '',
+      say: this.say || '',
     };
     this.worldChannel.send({ type: 'broadcast', event: 'pose', payload });
     if (track) this.worldChannel.track(payload);
     this.emote = '';
+    this.say = '';
+  }
+
+  shout() {
+    if (this.mode !== 'play' || !this.actor) return;
+    const lines = ['冲', '归零', '别追高', '上车', '红包来了', '这把稳'];
+    const line = lines[(this.shoutI || 0) % lines.length];
+    this.shoutI = (this.shoutI || 0) + 1;
+    this.shoutUntil = this.time + 3.4;
+    this.say = line;
+    this.paintSay(this.saySprite, line);
+    this.noteTrack('chat', 1);
+    this.sendPose(true);
+  }
+
+  tossGift() {
+    if (this.mode !== 'play') return;
+    if (!this.session || !this.profile || this.asGuest || !this.worldChannel) {
+      this.ui.toast('登录后才能给附近的人发红包');
+      return;
+    }
+    if (this.time < (this.giftClock || 0)) {
+      this.ui.toast(`红包还在冷却，${Math.ceil(this.giftClock - this.time)} 秒`);
+      return;
+    }
+    const amt = 180;
+    if (this.usd < amt) {
+      this.ui.toast('现金不够发红包');
+      return;
+    }
+    this.usd -= amt;
+    this.walletSig = '';
+    this.giftClock = this.time + 16;
+    const here = this.focus();
+    const bag = {
+      id: `${this.session.user.id}-${Math.round(this.time * 10)}`,
+      from: this.session.user.id,
+      nick: this.profile.nickname,
+      x: Math.round(here.x * 10) / 10,
+      z: Math.round(here.z * 10) / 10,
+      amt,
+      life: 24,
+    };
+    this.spawnGiftBag(bag, true);
+    this.worldChannel.send({ type: 'broadcast', event: 'bag', payload: bag });
+    this.noteTrack('gift', 1);
+    this.ui.toast('红包扔在地上了');
+  }
+
+  paintSay(sprite, text) {
+    if (!sprite) return;
+    const canvas = sprite.userData.canvas;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(28, 10, 22, 0.9)';
+    ctx.fillRect(16, 28, 480, 72);
+    ctx.fillStyle = '#ffe7a8';
+    ctx.font = '700 46px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(text || '').slice(0, 8), 256, 66);
+    sprite.userData.texture.needsUpdate = true;
+    sprite.userData.line = text;
+    sprite.visible = true;
+  }
+
+  makeSayBubble() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+    sprite.scale.set(1.8, 0.45, 1);
+    sprite.position.set(0, 3.2, 0);
+    sprite.visible = false;
+    sprite.renderOrder = 14;
+    sprite.userData.canvas = canvas;
+    sprite.userData.texture = texture;
+    return sprite;
+  }
+
+  spawnGiftBag(bag, mine) {
+    if (!bag?.id || this.giftBags?.some((item) => item.id === bag.id)) return;
+    const mesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.32),
+      new THREE.MeshStandardMaterial({ color: 0xff4d6a, emissive: 0xff2244, emissiveIntensity: 0.7, roughness: 0.35 }),
+    );
+    mesh.position.set(bag.x || 0, 0.75, bag.z || 0);
+    this.scene.add(mesh);
+    this.giftBags = this.giftBags || [];
+    this.giftBags.push({
+      id: bag.id,
+      from: bag.from || '',
+      nick: bag.nick || '玩家',
+      x: bag.x || 0,
+      z: bag.z || 0,
+      amt: Math.max(1, Math.min(500, Number(bag.amt) || 180)),
+      mine: !!mine,
+      until: this.time + Math.max(8, Math.min(40, Number(bag.life) || 24)),
+      mesh,
+    });
+  }
+
+  onGiftBag(bag) {
+    if (!bag || bag.from === this.session?.user?.id) return;
+    this.spawnGiftBag(bag, false);
+  }
+
+  tickGifts(dt) {
+    if (!this.giftBags?.length) return;
+    const here = this.focus();
+    const reach = this.phoneLayout() ? 3.6 : 2.4;
+    const left = [];
+    for (const bag of this.giftBags) {
+      bag.mesh.rotation.y += dt * 2.2;
+      bag.mesh.position.y = 0.75 + Math.sin(this.time * 3) * 0.1;
+      const mine = bag.mine || bag.from === this.session?.user?.id;
+      const near = dist2(here.x, here.z, bag.x, bag.z) <= reach * reach;
+      if (!mine && near && this.mode === 'play') {
+        this.usd += bag.amt;
+        this.walletSig = '';
+        this.audio.coin();
+        this.ui.toast(`${bag.nick} 的红包 +${fmtUsd(bag.amt)}`);
+        bag.mesh.removeFromParent();
+        continue;
+      }
+      if (this.time > bag.until) {
+        bag.mesh.removeFromParent();
+        if (mine) this.ui.toast('没人捡，红包散了');
+        continue;
+      }
+      left.push(bag);
+    }
+    this.giftBags = left;
   }
 
   sendEmote() {
@@ -5240,6 +5401,10 @@ export class Game {
       remote.actor.play('Wave', { once: true, fade: 0.1 });
       remote.waveUntil = this.time + 1.6;
     }
+    if (pose.say) {
+      remote.sayUntil = this.time + 3.4;
+      this.paintSay(remote.say, pose.say);
+    }
     if (remote.tag && remote.tag.userData.tagText !== remote.nick) {
       remote.tag.removeFromParent();
       remote.tag.material.map?.dispose();
@@ -5255,7 +5420,8 @@ export class Game {
     tintActor(actor, { cloth: pose.color || '#8aa4ff', pants: '#1c2433', hair: '#1b120d' });
     const tag = makeNameTag(pose.nick || '玩家', pose.color || '#ffd7a8');
     const wave = makeWaveMark();
-    actor.model.add(tag, wave);
+    const say = this.makeSayBubble();
+    actor.model.add(tag, wave, say);
     this.scene.add(actor.model);
     actor.play('Idle');
     return {
@@ -5263,6 +5429,7 @@ export class Game {
       actor,
       tag,
       wave,
+      say,
       car: null,
       shown: '',
       nick: pose.nick || '玩家',
@@ -5330,8 +5497,9 @@ export class Game {
         remote.actor.model.position.set(remote.x, remote.y, remote.z);
         remote.actor.model.rotation.y = remote.yaw;
         if (remote.tag) remote.tag.position.y = 2.62;
-        if (remote.wave) remote.wave.visible = this.time < (remote.waveUntil || 0);
       }
+      if (remote.wave) remote.wave.visible = this.time < (remote.waveUntil || 0);
+      if (remote.say) remote.say.visible = this.time < (remote.sayUntil || 0);
       locomotion(remote.actor, remote.car ? 0 : Math.min(6, speed * 8), 0);
       remote.actor.mixer.update(dt);
     }
