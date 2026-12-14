@@ -24,6 +24,8 @@ export function createInput(canvas) {
     car: false,
     mission: false,
     pause: false,
+    shout: false,
+    gift: false,
     horn: false,
     jump: false,
   };
@@ -145,6 +147,8 @@ export function createInput(canvas) {
       pad.car = false;
       pad.mission = false;
       pad.pause = false;
+      pad.shout = false;
+      pad.gift = false;
       pad.horn = false;
       pad.jump = false;
     },

@@ -119,7 +119,7 @@ export async function fetchRank(tab, value) {
   return { rank: (count || 0) + 1 };
 }
 
-export function joinWorld(userId, onPose, onPresence) {
+export function joinWorld(userId, onPose, onPresence, onBag) {
   const channel = cloud.channel('gta6-world', {
     config: {
       presence: { key: userId },
@@ -128,6 +128,9 @@ export function joinWorld(userId, onPose, onPresence) {
   });
   channel.on('broadcast', { event: 'pose' }, ({ payload }) => {
     if (payload) onPose(payload);
+  });
+  channel.on('broadcast', { event: 'bag' }, ({ payload }) => {
+    if (payload) onBag?.(payload);
   });
   channel.on('presence', { event: 'sync' }, () => {
     onPresence(channel.presenceState());
