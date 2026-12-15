@@ -9,37 +9,104 @@ function paint(color, metal, rough) {
   });
 }
 
+function bikeWheel() {
+  const hub = new THREE.Group();
+  const tire = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 6, 16), paint(0x15171b, 0.2, 0.72));
+  tire.rotation.y = Math.PI / 2;
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.08, 10), paint(0xc8ccd2, 0.8, 0.28));
+  disc.rotation.z = Math.PI / 2;
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.16, 6), paint(0x2b3138, 0.7, 0.3));
+  axle.rotation.z = Math.PI / 2;
+  hub.add(tire, disc, axle);
+  return hub;
+}
+
 export function buildBike() {
   const g = new THREE.Group();
   const steel = paint(0x2b3138, 0.72, 0.32);
-  const orange = paint(0xff6a1a, 0.45, 0.38);
-  const dark = paint(0x15171b, 0.4, 0.6);
-  const addWheel = (z) => {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.12, 16), dark);
-    w.rotation.z = Math.PI / 2;
-    w.position.set(0, 0.34, z);
-    w.castShadow = true;
-    g.add(w);
-  };
-  addWheel(0.78);
-  addWheel(-0.78);
-  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.5), orange);
-  frame.position.set(0, 0.62, 0);
+  const orange = paint(0xff6a1a, 0.42, 0.36);
+  const dark = paint(0x121418, 0.35, 0.55);
+  const glass = new THREE.MeshStandardMaterial({
+    color: 0x9fdfff,
+    metalness: 0.1,
+    roughness: 0.08,
+    transparent: true,
+    opacity: 0.55,
+  });
+  const front = bikeWheel();
+  front.name = 'frontWheel';
+  front.position.set(0, 0.36, 0.92);
+  const rear = bikeWheel();
+  rear.name = 'rearWheel';
+  rear.position.set(0, 0.36, -0.86);
+  g.add(front, rear);
+  const swing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.72), steel);
+  swing.position.set(0.12, 0.42, -0.48);
+  const swingL = swing.clone();
+  swingL.position.x = -0.12;
+  g.add(swing, swingL);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 1.35), orange);
+  frame.position.set(0, 0.62, 0.02);
   frame.castShadow = true;
   g.add(frame);
-  const tank = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), orange);
-  tank.scale.set(0.7, 0.7, 1.3);
-  tank.position.set(0, 0.78, 0.15);
+  const tank = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), orange);
+  tank.scale.set(0.62, 0.55, 1.15);
+  tank.position.set(0, 0.82, 0.22);
+  tank.castShadow = true;
   g.add(tank);
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.48), dark);
+  const fair = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.7, 8), orange);
+  fair.rotation.x = Math.PI / 2;
+  fair.position.set(0, 0.78, 0.72);
+  g.add(fair);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.03), glass);
+  screen.position.set(0, 0.98, 0.78);
+  screen.rotation.x = -0.4;
+  g.add(screen);
+  const lamp = new THREE.Mesh(
+    new THREE.SphereGeometry(0.08, 8, 6),
+    new THREE.MeshStandardMaterial({ color: 0xfff4d2, emissive: 0xffe7a0, emissiveIntensity: 0.9, roughness: 0.3 }),
+  );
+  lamp.position.set(0, 0.72, 1.02);
+  g.add(lamp);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.46), dark);
   seat.position.set(0, 0.78, -0.28);
   g.add(seat);
-  const fork = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.45, 0.06), steel);
-  fork.position.set(0, 0.62, 0.78);
-  g.add(fork);
-  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.04, 0.05), steel);
-  bar.position.set(0, 0.92, 0.62);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, 0.28), orange);
+  tail.position.set(0, 0.7, -0.62);
+  g.add(tail);
+  const brake = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.05, 0.04),
+    new THREE.MeshStandardMaterial({ color: 0xff2a2a, emissive: 0xaa1010, emissiveIntensity: 0.6 }),
+  );
+  brake.position.set(0, 0.76, -0.74);
+  g.add(brake);
+  const fork = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.05), steel);
+  fork.position.set(0.08, 0.58, 0.9);
+  fork.rotation.x = -0.25;
+  const forkL = fork.clone();
+  forkL.position.x = -0.08;
+  g.add(fork, forkL);
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.035, 0.045), steel);
+  bar.position.set(0, 0.96, 0.58);
   g.add(bar);
+  for (const x of [-0.28, 0.28]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 6), dark);
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(x, 0.96, 0.58);
+    g.add(grip);
+  }
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.7, 6), steel);
+  pipe.rotation.x = Math.PI / 2;
+  pipe.position.set(0.16, 0.28, -0.35);
+  g.add(pipe);
+  const cargo = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.28), orange);
+  cargo.name = 'cargo';
+  cargo.position.set(0, 0.95, -0.42);
+  cargo.visible = false;
+  const strap = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.03, 0.08), dark);
+  strap.position.set(0, 0.04, 0);
+  cargo.add(strap);
+  g.add(cargo);
   return g;
 }
 
@@ -151,6 +218,9 @@ export function buildPlane() {
 }
 
 export function spinParts(vehicle, dt) {
+  const roll = dt * (vehicle.speed || 0) * 2.6;
+  if (vehicle.frontWheel) vehicle.frontWheel.rotation.x += roll;
+  if (vehicle.rearWheel) vehicle.rearWheel.rotation.x += roll;
   if (vehicle.propeller) vehicle.propeller.rotation.z += dt * (18 + Math.abs(vehicle.speed) * 0.7);
   if (vehicle.rotor) vehicle.rotor.rotation.y += dt * (10 + (vehicle.collective || 0) * 22);
   if (vehicle.tailRotor) vehicle.tailRotor.rotation.x += dt * 28;

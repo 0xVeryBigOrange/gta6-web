@@ -46,7 +46,7 @@ export const VEHICLES = [
   { id: 'race', name: '赛道橙', blurb: '油门很冲，抓地一般', price: 24000, kind: 'car', file: 'race', max: 68, accel: 44, grip: 0.8, seat: 0.08 },
   { id: 'flame', name: '橙焰超跑', blurb: '地下赛的车。直道极快，弯里要收一点', price: 36000, kind: 'car', file: 'sedan-sports', max: 78, accel: 52, grip: 0.94, seat: 0.1 },
   { id: 'police', name: 'SEC 巡逻车', blurb: '征用来的，车行不卖', price: 0, kind: 'car', file: 'police', max: 52, accel: 32, grip: 1.1, seat: 0.15, unsold: true },
-  { id: 'bike', name: '链轮摩托', blurb: '窄、快、会侧倾', price: 5000, kind: 'bike', max: 56, accel: 40, grip: 0.7, seat: 0.42 },
+  { id: 'bike', name: '链轮摩托', blurb: '加速猛。按住冲刺会翘头，弯压太狠会摔', price: 5000, kind: 'bike', max: 64, accel: 54, grip: 0.62, seat: 0.78 },
   { id: 'boat', name: '海岸快艇', blurb: '离开水面就几乎爬不动', price: 12000, kind: 'boat', file: 'boat-speed-a', max: 38, accel: 18, grip: 0.55, seat: 0.55 },
   { id: 'heli', name: '橙翼直升机', blurb: '能悬停。Shift 上升，Ctrl 下降', price: 42000, kind: 'heli', max: 42, accel: 12, grip: 1, seat: 0.35 },
   { id: 'plane', name: '落日轻航', blurb: '到机场跑道拉满油门再抬头', price: 56000, kind: 'plane', max: 78, accel: 14, grip: 1, seat: 0.45 },

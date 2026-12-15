@@ -42,7 +42,7 @@ import {
 } from './chain.js';
 import { loadSave, writeSave } from './save.js';
 import { angNorm, clamp, dist2, fmtNum, fmtUsd, mulberry32 } from './util.js';
-import { ACTIVITIES, GUIDE, HEIST, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
+import { ACTIVITIES, GUIDE, HEIST, MOTO, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
 import { CRASH_COINS, DROP_SPOTS, PUMP_SPOTS, readShocks, rollShock } from './shocks.js';
 import { formatRaceTime, readRaceBests, stepRacer, trackById } from './racing.js';
 import {
@@ -343,6 +343,19 @@ export class Game {
         chats: this.progress?.stats?.chats || 0,
         usd: this.usd,
       }),
+      motoState: () => ({
+        on: !!this.moto,
+        stop: this.moto?.stop || 0,
+        left: this.moto?.left || 0,
+        motos: this.progress?.stats?.motos || 0,
+        bikes: this.vehicles.filter((item) => item.kind === 'bike').length,
+        pitch: this.vehicle?.pitch || 0,
+        roll: this.vehicle?.roll || 0,
+        riding: this.vehicle?.kind || '',
+        usd: this.usd,
+        orng: this.bal?.ORNG || 0,
+      }),
+      startMoto: () => this.beginMoto(),
       heistState: () => ({
         on: !!this.heist,
         phase: this.heist?.phase || '',
@@ -736,7 +749,7 @@ export class Game {
   makeVehicle(id, x, z, yaw, flags = {}) {
     const def = VEHICLES.find((item) => item.id === id);
     const mesh = this.templates[id].clone(true);
-    const cast = this.quality !== 'low' && !flags.ai && !flags.traffic && !flags.parked;
+    const cast = this.quality !== 'low' && !flags.ai && !flags.traffic && !flags.parked && !flags.street;
     mesh.traverse((obj) => {
       if (!obj.isMesh) return;
       obj.castShadow = cast;
@@ -769,10 +782,17 @@ export class Game {
       propeller: null,
       rotor: null,
       tailRotor: null,
+      frontWheel: null,
+      rearWheel: null,
+      cargo: null,
+      streetBike: !!flags.street,
     };
     vehicle.propeller = mesh.getObjectByName('propeller');
     vehicle.rotor = mesh.getObjectByName('rotor');
     vehicle.tailRotor = mesh.getObjectByName('tailRotor');
+    vehicle.frontWheel = mesh.getObjectByName('frontWheel');
+    vehicle.rearWheel = mesh.getObjectByName('rearWheel');
+    vehicle.cargo = mesh.getObjectByName('cargo');
     this.vehicles.push(vehicle);
     this.syncRide(vehicle, 0);
     return vehicle;
@@ -836,6 +856,9 @@ export class Game {
 
     this.makeVehicle('sedan', 4, 40, 0, { personal: true });
     this.makeVehicle('bike', -50, 22, 0.2, { personal: true });
+    for (const [x, z, yaw] of [[0, 116, 0.4], [174, 58, 1.2], [-116, -58, 3.1], [250, 66, 0.2], [70, 58, 1.4]]) {
+      this.makeVehicle('bike', x, z, yaw, { street: true });
+    }
     this.makeVehicle('heli', -380, 239, Math.PI / 2, { personal: true });
     this.makeVehicle('plane', -510, -390, Math.PI / 2, { personal: true });
     this.spawnDressing();
@@ -1141,6 +1164,7 @@ export class Game {
       this.tickSeed(dt);
       this.tickRug(dt);
       this.tickHeist(dt);
+      this.tickMoto(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -1252,8 +1276,11 @@ export class Game {
       this.vehicle.y = 0;
       ctrl = { ...ctrl, axis: { x: 0, y: 0 }, boost: false };
     }
-    if (this.vehicle) this.updateVehicle(this.vehicle, dt, ctrl);
-    else this.updatePlayer(dt, ctrl);
+    if (this.vehicle) {
+      const riding = this.vehicle;
+      this.updateVehicle(riding, dt, ctrl);
+      if (this.vehicle !== riding) this.player.y = Math.max(this.player.y, 0.2);
+    } else this.updatePlayer(dt, ctrl);
   }
 
   updatePlayer(dt, ctrl) {
@@ -1304,7 +1331,7 @@ export class Game {
   updateVehicle(v, dt, ctrl) {
     if (v.kind === 'plane') this.updatePlane(v, dt, ctrl);
     else if (v.kind === 'heli') this.updateHeli(v, dt, ctrl);
-    else this.updateGround(v, dt, ctrl);
+    else if (this.updateGround(v, dt, ctrl)) return;
     this.player.x = v.x;
     this.player.z = v.z;
     this.player.y = v.y;
@@ -1339,12 +1366,46 @@ export class Game {
     else if (throttle < -0.05) v.speed -= accel * 0.7 * dt;
     else v.speed *= Math.pow(0.5, dt);
     v.speed = clamp(v.speed, -max * 0.35, max);
-    const steer = ctrl.axis.x * (v.kind === 'bike' ? 2.7 : 2.2);
+    const steer = ctrl.axis.x * (v.kind === 'bike' ? 3.05 : 2.2);
     if (Math.abs(v.speed) > 0.4) v.yaw += steer * dt * clamp(v.speed, -10, 10) / 10;
-    v.roll = v.kind === 'bike' ? -ctrl.axis.x * Math.min(1, Math.abs(v.speed) / 12) * 0.45 : 0;
+    if (v.kind === 'bike') {
+      const lean = -ctrl.axis.x * Math.min(1, Math.abs(v.speed) / 16) * 0.78;
+      v.roll = THREE.MathUtils.damp(v.roll || 0, lean, 7, dt);
+      const popping = throttle > 0.7 && ctrl.boost && v.speed > 7 && v.speed < 42;
+      v.pitch = THREE.MathUtils.damp(v.pitch || 0, popping ? 0.62 : 0, 5, dt);
+      if (Math.abs(v.roll) > 0.28) v.speed *= Math.pow(0.78, dt);
+      if (v === this.vehicle && Math.abs(ctrl.axis.x) > 0.92 && Math.abs(v.speed) > 36) v.leanHot = (v.leanHot || 0) + dt;
+      else v.leanHot = Math.max(0, (v.leanHot || 0) - dt * 1.6);
+      if (v === this.vehicle && v.leanHot > 0.42) return this.wipeBike(v, '压弯太狠，人飞出去了');
+      if (v === this.vehicle && v.pitch > 0.5 && v.speed > 40) return this.wipeBike(v, '头翘太高，摔了');
+    } else {
+      v.roll = 0;
+      v.pitch = 0;
+    }
+    v.y = v.kind === 'boat' && water ? 0.18 + Math.sin(this.time * 2.2) * 0.05 : Math.max(0, v.pitch || 0) * 0.28;
+    const hitSpeed = Math.abs(v.speed);
+    const blocked = this.moveRide(v, dt, v.kind === 'boat' ? 'boat' : 'car');
+    if (blocked && v.kind === 'bike' && v === this.vehicle && hitSpeed > 16) {
+      return this.wipeBike(v, '撞上了，人飞出去了');
+    }
+    return false;
+  }
+
+  wipeBike(v, msg) {
+    if (this.time < (this.wipeLock || 0)) return true;
+    this.wipeLock = this.time + 1.1;
+    v.speed *= 0.15;
     v.pitch = 0;
-    v.y = v.kind === 'boat' && water ? 0.18 + Math.sin(this.time * 2.2) * 0.05 : 0;
-    this.moveRide(v, dt, v.kind === 'boat' ? 'boat' : 'car');
+    v.roll = 0;
+    v.leanHot = 0;
+    v.y = 0;
+    this.player.hp = Math.max(8, this.player.hp - 14);
+    this.exitVehicle();
+    this.player.y = 0.35;
+    this.player.vy = 5.5;
+    this.audio.fail();
+    this.ui.toast(msg);
+    return true;
   }
 
   updatePlane(v, dt, ctrl) {
@@ -1396,9 +1457,13 @@ export class Game {
     const nz = v.z + Math.cos(v.yaw) * v.speed * dt;
     const radius = v.kind === 'bike' ? 0.55 : v.kind === 'plane' ? 1.6 : 1.2;
     const next = this.world.slide(v.x, v.z, nx, nz, radius, mode);
+    const step = Math.hypot(nx - v.x, nz - v.z);
+    const missed = Math.hypot(next.x - nx, next.z - nz);
+    const blocked = step > 0.35 && missed > step * 0.55;
     if (Math.abs(v.speed) > 3 && next.x === v.x && next.z === v.z) v.speed *= 0.55;
     v.x = next.x;
     v.z = next.z;
+    return blocked;
   }
 
   updateTraffic(dt) {
@@ -2065,6 +2130,7 @@ export class Game {
     v.mesh.position.set(v.x, v.y, v.z);
     v.mesh.rotation.order = 'YXZ';
     v.mesh.rotation.set(v.pitch || 0, v.yaw, v.roll || 0);
+    if (v.cargo) v.cargo.visible = !!this.moto && v === this.vehicle;
     if (dt) spinParts(v, dt);
   }
 
@@ -2214,6 +2280,7 @@ export class Game {
     if (this.vehicle?.kind === 'plane') bits.push('Shift 油门，W/S 俯仰，A/D 滚转');
     if (this.vehicle?.kind === 'heli') bits.push('Shift 或空格上升，Ctrl 下降');
     if (this.vehicle?.kind === 'boat' && !inWater(this.vehicle.x, this.vehicle.z)) bits.push('快艇离开水面几乎不动');
+    if (this.vehicle?.kind === 'bike') bits.push('按住 Shift 或奔跑翘头，弯压太狠会摔');
     const here = this.nearestSpot();
     if (here) bits.push(here.prompt);
     if (!this.race) {
@@ -2234,6 +2301,8 @@ export class Game {
       if (seedDesk && !this.seed) bits.push('按 E 接种子押运');
       const rugDesk = ACTIVITIES.find((job) => job.kind === 'rug' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (rugDesk && !this.rug) bits.push('按 E 接跑路出海');
+      const motoDesk = ACTIVITIES.find((job) => job.kind === 'moto' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
+      if (motoDesk && !this.moto) bits.push('按 E 接空投快递 · 要骑链轮摩托');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -2386,7 +2455,7 @@ export class Game {
     const car = this.nearestVehicle();
     if (!car) return;
     const owned = car.personal && this.ownedCars.has(car.id);
-    if (!owned && !car.hotwired) {
+    if (!car.streetBike && !owned && !car.hotwired) {
       const waived = (this.mission?.id === 'sky' && car.kind === 'plane')
         || (this.mission?.id === 'harbor' && car.kind === 'heli')
         || (this.mission?.id === 'story-hack' && (car.kind === 'heli' || car.kind === 'plane'))
@@ -2974,11 +3043,12 @@ export class Game {
       const raceMark = job.kind === 'race';
       const chainMark = job.track === 'chain';
       const heistMark = job.kind === 'heist';
+      const motoMark = job.kind === 'moto';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: heistMark ? 0xf0c14a : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: heistMark ? 0xc48a12 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: heistMark ? 0xf0c14a : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: heistMark ? 0xc48a12 : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -2994,6 +3064,13 @@ export class Game {
     this.heistRing.position.set(HEIST.x, 0.22, HEIST.z);
     this.heistRing.visible = false;
     this.scene.add(this.heistRing);
+    this.motoRing = new THREE.Mesh(
+      new THREE.TorusGeometry(8, 0.16, 6, 24),
+      new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff4f16, emissiveIntensity: 0.85, roughness: 0.4 }),
+    );
+    this.motoRing.rotation.x = Math.PI / 2;
+    this.motoRing.visible = false;
+    this.scene.add(this.motoRing);
     this.addChainBanner();
     this.raceMarks = [0, 1].map((i) => {
       const mesh = new THREE.Mesh(
@@ -4607,6 +4684,10 @@ export class Game {
         this.beginHeist();
         return true;
       }
+      if (job.kind === 'moto') {
+        this.beginMoto();
+        return true;
+      }
       if (job.kind === 'photo') {
         if (this.time < this.photoUse) {
           this.ui.toast('这张还在洗');
@@ -4792,6 +4873,13 @@ export class Game {
     if (this.heist) {
       const spot = this.heist.phase === 'run' ? HEIST.drop : HEIST;
       ctx.fillStyle = '#f0c14a';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.moto) {
+      const spot = MOTO.stops[this.moto.stop] || MOTO.stops[0];
+      ctx.fillStyle = '#ff8a1e';
       ctx.beginPath();
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
       ctx.fill();
@@ -6269,6 +6357,87 @@ export class Game {
     boat.hotwired = true;
     boat.mesh.visible = true;
     this.syncRide(boat, 0);
+  }
+
+  beginMoto() {
+    if (this.moto) {
+      this.ui.toast('这一单还没送完');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完');
+      return false;
+    }
+    if (this.time < (this.motoClock || 0)) {
+      this.ui.toast(`下一包还在装，${Math.ceil(this.motoClock - this.time)} 秒后再来`);
+      return false;
+    }
+    if (this.vehicle?.kind !== 'bike') {
+      this.ui.toast('先跨上链轮摩托');
+      return false;
+    }
+    const phone = this.phoneLayout();
+    this.moto = { stop: 0, left: phone ? MOTO.timePhone : MOTO.time };
+    this.objectiveSig = '';
+    this.audio.resume();
+    this.ui.toast('空投绑在车尾。限时骑到三个橙圈，下车计时会停');
+    return true;
+  }
+
+  tickMoto(dt) {
+    if (!this.moto) {
+      if (this.motoRing) this.motoRing.visible = false;
+      return;
+    }
+    const phone = this.phoneLayout();
+    const run = this.moto;
+    const spot = MOTO.stops[run.stop];
+    const riding = this.vehicle?.kind === 'bike';
+    if (riding) run.left -= dt;
+    if (run.left <= 0) {
+      this.moto = null;
+      this.motoClock = this.time + 28;
+      if (this.motoRing) this.motoRing.visible = false;
+      this.objectiveSig = '';
+      this.audio.fail();
+      this.ui.toast('超时了，这一包不算');
+      return;
+    }
+    const radius = phone ? MOTO.rPhone : MOTO.r;
+    if (this.motoRing && spot) {
+      this.motoRing.visible = true;
+      this.motoRing.position.set(spot.x, 0.25, spot.z);
+      this.motoRing.scale.setScalar(radius / 8);
+    }
+    const here = this.focus();
+    if (riding && spot && dist2(here.x, here.z, spot.x, spot.z) <= radius * radius) {
+      run.stop += 1;
+      this.audio.coin();
+      if (run.stop >= MOTO.stops.length) {
+        this.moto = null;
+        this.motoClock = this.time + 36;
+        if (this.motoRing) this.motoRing.visible = false;
+        this.usd += MOTO.prize;
+        this.bal.ORNG += MOTO.orng;
+        this.rep += 16;
+        this.walletSig = '';
+        this.objectiveSig = '';
+        this.audio.success();
+        this.ui.toast(`空投送到，+${fmtUsd(MOTO.prize)}，+${MOTO.orng} ORNG`);
+        this.noteTrack('moto', 1);
+        return;
+      }
+      this.ui.toast(`送到 ${run.stop}/${MOTO.stops.length}`);
+    }
+    const secs = Math.ceil(run.left);
+    const text = riding
+      ? `空投快递 · ${run.stop + 1}/${MOTO.stops.length} · ${secs}s`
+      : `空投快递 · 先骑上摩托，计时暂停 · ${secs}s`;
+    this.showMarker(spot, text);
   }
 
   debugStartHeist() {

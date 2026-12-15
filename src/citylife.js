@@ -7,6 +7,20 @@ export const GUIDE = [
   { id: 'job', text: '教程 4/4 · 按 E。然后按 M 接任务，或去 ATM、竞速、出租。', x: 58, z: 0, r: 7, until: 'interact' },
 ];
 
+export const MOTO = {
+  time: 78,
+  timePhone: 108,
+  prize: 1600,
+  orng: 180,
+  r: 9,
+  rPhone: 13,
+  stops: [
+    { x: 358, z: 196 },
+    { x: 412, z: 12 },
+    { x: -58, z: -174 },
+  ],
+};
+
 export const HEIST = {
   x: 28,
   z: -112,
@@ -39,6 +53,7 @@ export const ACTIVITIES = [
   { id: 'seed-desk', kind: 'seed', name: '种子押运', x: 168, z: -88, r: 7 },
   { id: 'rug-desk', kind: 'rug', name: '跑路出海', x: -174, z: 150, r: 8 },
   { id: 'heist-cold', kind: 'heist', name: '冷柜金库', x: 28, z: -112, r: 6, rPhone: 9 },
+  { id: 'moto-drop', kind: 'moto', name: '空投快递', x: 58, z: 58, r: 7, rPhone: 11 },
 ];
 
 const DAILY = [
