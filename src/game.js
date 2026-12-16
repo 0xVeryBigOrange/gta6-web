@@ -3042,13 +3042,14 @@ export class Game {
     this.jobMarks = ACTIVITIES.map((job) => {
       const raceMark = job.kind === 'race';
       const chainMark = job.track === 'chain';
+      const zeroMark = job.track === 'zero';
       const heistMark = job.kind === 'heist';
       const motoMark = job.kind === 'moto';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: heistMark ? 0xf0c14a : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: heistMark ? 0xc48a12 : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -4417,20 +4418,24 @@ export class Game {
     });
     if (this.raceAiCar) this.raceAiCar.mesh.visible = false;
     this.usd += prize;
+    const orng = place === 1 ? (track.prize.orng || 0) : 0;
+    if (orng) this.bal.ORNG += orng;
     this.rep += place === 1 ? 36 : 14;
     this.finishedJobs.add(track.activity);
     this.walletSig = '';
     this.objectiveSig = '';
     this.audio.success();
     const bestNote = record ? '，新纪录' : (prev ? `，纪录 ${formatRaceTime(prev)}` : '');
+    const pay = `+${fmtUsd(prize)}${orng ? `，+${orng} ORNG` : ''}`;
     const headline = track.solo
-      ? `${track.name} ${formatRaceTime(rounded)}${bestNote}，+${fmtUsd(prize)}`
-      : `${track.name} 第${place}名 ${formatRaceTime(rounded)}${bestNote}，+${fmtUsd(prize)}`;
+      ? `${track.name} ${formatRaceTime(rounded)}${bestNote}，${pay}`
+      : `${track.name} 第${place}名 ${formatRaceTime(rounded)}${bestNote}，${pay}`;
     this.ui.toast(headline);
     this.noteDaily('race');
     this.noteTrack('race', 1);
     if (track.solo) this.noteTrack('chain', 1);
     else if (place === 1) this.noteTrack('raceWin', 1);
+    if (track.id === 'zero') this.noteTrack('zero', 1);
     if (rounded <= track.target) this.noteTrack('hotlap', 1);
   }
 
@@ -4845,7 +4850,7 @@ export class Game {
     }
     for (const job of ACTIVITIES) {
       if (job.kind !== 'race') continue;
-      ctx.fillStyle = job.track === 'chain' ? '#ffd15a' : '#ff4fa3';
+      ctx.fillStyle = job.track === 'chain' ? '#ffd15a' : job.track === 'zero' ? '#7dffa6' : '#ff4fa3';
       ctx.beginPath();
       ctx.arc(toX(job.x), toY(job.z), job.track === 'chain' ? 6 : 5, 0, Math.PI * 2);
       ctx.fill();
