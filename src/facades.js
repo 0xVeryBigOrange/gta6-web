@@ -244,7 +244,7 @@ function wallMaterial(style, w, h) {
     mat.normalMap = nor;
     mat.normalScale = new THREE.Vector2(rich ? 0.72 : 0.35, rich ? 0.72 : 0.35);
   }
-  return trackGlow(mat, 0.08, 0.85);
+  return trackGlow(mat, 0.06, 1.25);
 }
 
 function curtainMaterial() {
@@ -335,7 +335,7 @@ function shopMaterial(style, w) {
     metalness: 0.08,
     envMapIntensity: 0.55,
   });
-  return trackGlow(mat, 0.25, 1.1);
+  return trackGlow(mat, 0.18, 1.65);
 }
 
 function addBox(group, w, h, d, y, material) {
