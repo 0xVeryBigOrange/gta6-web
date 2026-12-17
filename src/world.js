@@ -575,6 +575,13 @@ export function buildWorld(scene, assets, quality = 'high') {
     }
     for (let x = -160; x <= 460; x += 34) gather(lights, assets.light, x, 188, 0);
     for (let i = 0; i < 6; i += 1) gather(awnings, assets.awning, -16 + i * 16, 72, 0, 1);
+  } else {
+    for (let i = 0; i < downtownX.length; i += 2) {
+      for (let j = 0; j < downtownZ.length; j += 2) {
+        gather(lights, assets.light, downtownX[i] + 9, downtownZ[j] + 9, 0);
+      }
+    }
+    for (let x = -120; x <= 420; x += 84) gather(lights, assets.light, x, 188, 0);
   }
   const palmStep = lite ? 46 : 22;
   for (let x = -150; x <= 460; x += palmStep) {
@@ -613,6 +620,91 @@ export function buildWorld(scene, assets, quality = 'high') {
     lampMesh.setMatrixAt(i, dummy.matrix);
   });
   root.add(lampMesh);
+
+  const neonHex = [0xff4fad, 0x3df0ff, 0xff8a1e, 0xc084fc];
+  const neonMats = neonHex.map((hex) => trackGlow(new THREE.MeshStandardMaterial({
+    color: hex,
+    emissive: hex,
+    roughness: 0.28,
+    metalness: 0.18,
+  }), 0.42, 2.5));
+  const postGeo = new THREE.BoxGeometry(0.16, 2.5, 0.16);
+  const capGeo = new THREE.BoxGeometry(0.62, 0.1, 0.2);
+  const neonCount = lite ? 8 : 18;
+  const perColor = Math.ceil(neonCount / neonMats.length);
+  neonMats.forEach((mat, colorIndex) => {
+    const posts = new THREE.InstancedMesh(postGeo, mat, perColor);
+    const caps = new THREE.InstancedMesh(capGeo, mat, perColor);
+    posts.castShadow = false;
+    caps.castShadow = false;
+    let written = 0;
+    for (let i = colorIndex; i < neonCount; i += neonMats.length) {
+      const x = (lite ? -56 : -128) + i * (lite ? 16 : 15);
+      const z = i % 2 === 0 ? 31 : 13;
+      dummy.position.set(x, 1.25, z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      posts.setMatrixAt(written, dummy.matrix);
+      dummy.position.y = 2.48;
+      dummy.updateMatrix();
+      caps.setMatrixAt(written, dummy.matrix);
+      written += 1;
+    }
+    dummy.scale.set(0, 0, 0);
+    dummy.updateMatrix();
+    for (; written < perColor; written += 1) {
+      posts.setMatrixAt(written, dummy.matrix);
+      caps.setMatrixAt(written, dummy.matrix);
+    }
+    posts.instanceMatrix.needsUpdate = true;
+    caps.instanceMatrix.needsUpdate = true;
+    root.add(posts, caps);
+  });
+  const paintMarquee = (title, line, bar) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#120814';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = bar;
+    ctx.fillRect(0, 0, 512, 12);
+    ctx.fillRect(0, 116, 512, 12);
+    ctx.fillStyle = '#fff6ea';
+    ctx.font = '700 52px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(title, 256, 48);
+    ctx.fillStyle = bar;
+    ctx.font = '28px sans-serif';
+    ctx.fillText(line, 256, 96);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const mat = trackGlow(new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: 0xffffff,
+      roughness: 0.38,
+      metalness: 0.04,
+    }), 0.5, 1.7);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 1.55), mat);
+    const back = face.clone();
+    back.rotation.y = Math.PI;
+    const group = new THREE.Group();
+    group.add(face, back);
+    return group;
+  };
+  const northSign = paintMarquee('ORNG 夜光', '海滩还没打烊', '#ff8a1e');
+  northSign.position.set(6, 3.1, 48);
+  northSign.rotation.y = Math.PI;
+  root.add(northSign);
+  if (!lite) {
+    const sideSign = paintMarquee('维斯链', '节点今晚加班', '#3df0ff');
+    sideSign.position.set(-42, 2.8, 22);
+    sideSign.rotation.y = Math.PI / 2;
+    root.add(sideSign);
+  }
 
   const makeSignal = (x, z, yaw) => {
     const g = new THREE.Group();

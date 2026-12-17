@@ -111,7 +111,22 @@ export function dressPed(actor, index) {
     bag.castShadow = false;
     bag.position.set(0.02, 1.16, -0.18);
     actor.model.add(bag);
+    return;
   }
+  const band = new THREE.Mesh(
+    new THREE.TorusGeometry(0.11, 0.016, 5, 10),
+    new THREE.MeshStandardMaterial({
+      color,
+      emissive: color,
+      emissiveIntensity: 0.85,
+      roughness: 0.32,
+      metalness: 0.2,
+    }),
+  );
+  band.rotation.x = Math.PI / 2;
+  band.castShadow = false;
+  band.position.set(0, 1.36, 0.05);
+  actor.model.add(band);
 }
 
 /** Colored vest and cap so a turf crew reads at a glance. Material is returned for recolor. */
