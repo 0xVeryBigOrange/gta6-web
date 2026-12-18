@@ -21,6 +21,24 @@ export const MOTO = {
   ],
 };
 
+export const MEME = {
+  x: 116,
+  z: 48,
+  r: 7,
+  rPhone: 11,
+  stops: [
+    { x: 6, z: 31 },
+    { x: -42, z: 22 },
+  ],
+  rStop: 8,
+  rStopPhone: 12,
+  time: 70,
+  timePhone: 95,
+  prize: 1400,
+  orng: 160,
+  cool: 32,
+};
+
 export const HEIST = {
   x: 28,
   z: -112,
@@ -55,6 +73,7 @@ export const ACTIVITIES = [
   { id: 'rug-desk', kind: 'rug', name: '跑路出海', x: -174, z: 150, r: 8 },
   { id: 'heist-cold', kind: 'heist', name: '冷柜金库', x: 28, z: -112, r: 6, rPhone: 9 },
   { id: 'moto-drop', kind: 'moto', name: '空投快递', x: 58, z: 58, r: 7, rPhone: 11 },
+  { id: 'meme-shout', kind: 'meme', name: '午夜喊单', x: 116, z: 48, r: 7, rPhone: 11 },
 ];
 
 const DAILY = [

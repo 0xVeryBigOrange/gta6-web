@@ -42,7 +42,7 @@ import {
 } from './chain.js';
 import { loadSave, writeSave } from './save.js';
 import { angNorm, clamp, dist2, fmtNum, fmtUsd, mulberry32 } from './util.js';
-import { ACTIVITIES, GUIDE, HEIST, MOTO, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
+import { ACTIVITIES, GUIDE, HEIST, MEME, MOTO, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
 import { CRASH_COINS, DROP_SPOTS, PUMP_SPOTS, readShocks, rollShock } from './shocks.js';
 import { formatRaceTime, readRaceBests, stepRacer, trackById } from './racing.js';
 import {
@@ -310,6 +310,13 @@ export class Game {
       startVault: () => this.debugStartVault(),
       startRaid: () => this.debugStartRaid(),
       startBell: () => this.debugStartBell(),
+      startMeme: () => this.debugStartMeme(),
+      beginMeme: () => this.beginMeme(),
+      memeState: () => ({
+        on: !!this.meme,
+        stop: this.meme?.stop || 0,
+        left: this.meme?.left || 0,
+      }),
       forceShock: (kind, x, z) => this.beginShock(kind || 'drop', x != null ? { x, z, name: '这里' } : null),
       grant: (track, amount = 1) => this.noteTrack(track, amount),
       progress: () => this.progress,
@@ -1165,6 +1172,7 @@ export class Game {
       this.tickRug(dt);
       this.tickHeist(dt);
       this.tickMoto(dt);
+      this.tickMeme(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -1770,9 +1778,10 @@ export class Game {
     if (this.fare || this.hail) this.clearFare('送到医院，这一单黄了');
     if (this.war || this.raid) this.abortTurf('送到医院，地盘战中断');
     if (this.heist) this.failHeist('送到医院，抢劫失败');
+    if (this.meme) this.failMeme('送到医院，喊单中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell');
+    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme');
     if (failed) this.failMission('送到医院，任务失败');
     this.ui.toast(`橙子医院把你捞回来了，账单 ${fmtUsd(fine)}`);
     this.actor.play('Idle', { fade: 0.05 });
@@ -1871,9 +1880,10 @@ export class Game {
     if (this.vehicle) this.exitVehicle();
     this.teleport(SPOTS.safehouse.x + 6, SPOTS.safehouse.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell');
+    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme');
     if (failed) this.failMission('被 SEC 约谈，任务失败');
     if (this.heist) this.failHeist('被 SEC 约谈，抢劫失败');
+    if (this.meme) this.failMeme('被 SEC 约谈，喊单中断');
     this.audio.fail();
     this.ui.toast(`约谈结束，罚款 ${fmtUsd(fine)}`);
   }
@@ -1902,6 +1912,7 @@ export class Game {
       ring.rotation.y = this.time * 0.4;
     });
     if (this.bellRing && mission?.id !== 'story-bell') this.bellRing.visible = false;
+    if (this.memeRing && mission?.id !== 'story-meme' && !this.meme) this.memeRing.visible = false;
     if (mission?.id && String(mission.id).startsWith('story-')) {
       this.updateStoryMission(mission, dt);
       return;
@@ -2303,6 +2314,8 @@ export class Game {
       if (rugDesk && !this.rug) bits.push('按 E 接跑路出海');
       const motoDesk = ACTIVITIES.find((job) => job.kind === 'moto' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
       if (motoDesk && !this.moto) bits.push('按 E 接空投快递 · 要骑链轮摩托');
+      const memeDesk = ACTIVITIES.find((job) => job.kind === 'meme' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
+      if (memeDesk && !this.meme) bits.push('按 E 接午夜喊单');
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -2715,6 +2728,7 @@ export class Game {
     this.mission = null;
     this.objectiveSig = '';
     if (this.bellRing) this.bellRing.visible = false;
+    if (this.memeRing) this.memeRing.visible = false;
     this.audio.fail();
     this.ui.toast(reason);
     if (raid) this.ui.toast('零日还在西码头。再去找他，可以从头再来');
@@ -3045,11 +3059,12 @@ export class Game {
       const zeroMark = job.track === 'zero';
       const heistMark = job.kind === 'heist';
       const motoMark = job.kind === 'moto';
+      const memeMark = job.kind === 'meme';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -3072,6 +3087,13 @@ export class Game {
     this.motoRing.rotation.x = Math.PI / 2;
     this.motoRing.visible = false;
     this.scene.add(this.motoRing);
+    this.memeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(8, 0.16, 6, 24),
+      new THREE.MeshStandardMaterial({ color: 0xff4fad, emissive: 0xff2d78, emissiveIntensity: 0.95, roughness: 0.35 }),
+    );
+    this.memeRing.rotation.x = Math.PI / 2;
+    this.memeRing.visible = false;
+    this.scene.add(this.memeRing);
     this.addChainBanner();
     this.raceMarks = [0, 1].map((i) => {
       const mesh = new THREE.Mesh(
@@ -3694,6 +3716,27 @@ export class Game {
     if (this.mode !== 'play') this.setMode('play');
   }
 
+  debugStartMeme() {
+    const index = CHAPTERS.findIndex((item) => item.id === 'story-meme');
+    const chapter = CHAPTERS[index];
+    this.guideStep = GUIDE.length;
+    this.storyChapter = index;
+    this.endShock('quiet');
+    this.mission = {
+      id: chapter.id,
+      phase: 'go',
+      got: chapter.signals.map(() => false),
+      gate: 0,
+      held: 0,
+      left: 0,
+    };
+    this.objectiveSig = '';
+    this.wanted = 0;
+    if (this.vehicle) this.exitVehicle();
+    this.teleport(chapter.signals[0].x, chapter.signals[0].z + 4, 0);
+    if (this.mode !== 'play') this.setMode('play');
+  }
+
   debugStartBell() {
     const index = CHAPTERS.findIndex((item) => item.id === 'story-bell');
     const chapter = CHAPTERS[index];
@@ -3781,7 +3824,7 @@ export class Game {
       }
       return {
         target: chapter.gear,
-        text: this.vehicle ? '故事 10/11 · 先下车拿切割器' : '故事 10/11 · 去东市拿切割器',
+        text: this.vehicle ? '故事 10/12 · 先下车拿切割器' : '故事 10/12 · 去东市拿切割器',
         done: false,
       };
     }
@@ -3790,7 +3833,7 @@ export class Game {
         mission.phase = 'drive';
         this.ui.toast('开去南岸机房。到了下车');
       }
-      return { target: chapter.car, text: '故事 10/11 · 按 F 上黄色 SUV', done: false };
+      return { target: chapter.car, text: '故事 10/12 · 按 F 上黄色 SUV', done: false };
     }
     if (mission.phase === 'drive') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -3803,7 +3846,7 @@ export class Game {
           this.ui.toast('把黄色 SUV 开到门口');
         }
       } else this.raidHint = false;
-      return { target: chapter.door, text: '故事 10/11 · 把黄车开到机房', done: false };
+      return { target: chapter.door, text: '故事 10/12 · 把黄车开到机房', done: false };
     }
     if (mission.phase === 'in') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -3814,7 +3857,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 10/11 · 先下车，再走进机房' : '故事 10/11 · 走进机房',
+        text: this.vehicle ? '故事 10/12 · 先下车，再走进机房' : '故事 10/12 · 走进机房',
         done: false,
       };
     }
@@ -3828,7 +3871,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 10/11 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
+          text: `故事 10/12 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
           done: false,
         };
       }
@@ -3846,8 +3889,8 @@ export class Game {
     return {
       target: chapter.escape,
       text: this.wanted > 0
-        ? `故事 10/11 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
-        : '故事 10/11 · 星星没了，进安全屋交货',
+        ? `故事 10/12 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
+        : '故事 10/12 · 星星没了，进安全屋交货',
       done: home && this.wanted === 0,
     };
   }
@@ -4693,6 +4736,10 @@ export class Game {
         this.beginMoto();
         return true;
       }
+      if (job.kind === 'meme') {
+        this.beginMeme();
+        return true;
+      }
       if (job.kind === 'photo') {
         if (this.time < this.photoUse) {
           this.ui.toast('这张还在洗');
@@ -4885,6 +4932,22 @@ export class Game {
     if (this.moto) {
       const spot = MOTO.stops[this.moto.stop] || MOTO.stops[0];
       ctx.fillStyle = '#ff8a1e';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (this.mission?.id === 'story-meme') {
+      const chapter = CHAPTERS.find((item) => item.id === 'story-meme');
+      const spot = this.memeStorySpot(chapter, this.mission);
+      if (spot) {
+        ctx.fillStyle = '#ff4fad';
+        ctx.beginPath();
+        ctx.arc(toX(spot.x), toY(spot.z), 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (this.meme) {
+      const spot = this.meme.stop < MEME.stops.length ? MEME.stops[this.meme.stop] : MEME;
+      ctx.fillStyle = '#ff4fad';
       ctx.beginPath();
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
       ctx.fill();
@@ -5647,8 +5710,10 @@ export class Game {
       this.mission = {
         id: chapter.id,
         phase: 'go',
-        got: chapter.bags ? chapter.bags.map(() => false) : null,
+        got: chapter.bags ? chapter.bags.map(() => false) : chapter.signals ? chapter.signals.map(() => false) : null,
         gate: 0,
+        held: 0,
+        left: 0,
       };
       if (chapter.kind === 'raid') this.ensureGetaway(chapter);
       if (chapter.wanted) {
@@ -5726,16 +5791,16 @@ export class Game {
         done = dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
       }
     } else if (chapter.kind === 'escape') {
-      text = `故事 5/11 · ${this.wanted} 星，甩掉后再进安全屋`;
+      text = `故事 5/12 · ${this.wanted} 星，甩掉后再进安全屋`;
       done = this.wanted === 0 && dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
     } else if (chapter.kind === 'fly') {
       const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-      text = flying ? '故事 6/11 · 继续拉高，超过 12 米' : chapter.objective;
+      text = flying ? '故事 6/12 · 继续拉高，超过 12 米' : chapter.objective;
       done = !!flying && here.y > 12;
     } else if (chapter.kind === 'gates') {
       const gate = chapter.gates[Math.min(mission.gate, chapter.gates.length - 1)];
       target = gate;
-      text = `故事 7/11 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
+      text = `故事 7/12 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
       if (mission.gate < chapter.gates.length && dist2(here.x, here.z, gate.x, gate.z) < gate.r ** 2) {
         mission.gate += 1;
         if (mission.gate >= chapter.gates.length) done = true;
@@ -5748,7 +5813,7 @@ export class Game {
         }
       } else {
         const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-        text = '故事 8/11 · 拉高离开港口';
+        text = '故事 8/12 · 拉高离开港口';
         done = !!flying && here.y > 12;
       }
     } else if (chapter.kind === 'vault') {
@@ -5758,6 +5823,12 @@ export class Game {
       done = step.done;
     } else if (chapter.kind === 'raid') {
       const step = this.updateRaid(chapter, mission, here);
+      target = step.target;
+      text = step.text;
+      done = step.done;
+    } else if (chapter.kind === 'meme') {
+      const step = this.updateMemeStory(chapter, mission, here, dt);
+      if (step.failed) return;
       target = step.target;
       text = step.text;
       done = step.done;
@@ -5779,14 +5850,14 @@ export class Game {
           if (inside) mission.held = (mission.held || 0) + dt;
           const need = phone ? chapter.holdPhone : chapter.hold;
           const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
-          text = inside ? `故事 11/11 · 敲钟还剩 ${left}s，别出圈` : '故事 11/11 · 回到金圈里，接着敲';
+          text = inside ? `故事 11/12 · 敲钟还剩 ${left}s，别出圈` : '故事 11/12 · 回到金圈里，接着敲';
           if ((mission.held || 0) >= need) {
             mission.phase = 'run';
             mission.left = phone ? chapter.limitPhone : chapter.limit;
             this.placeBellRing(chapter.bell, bellR, false);
             this.ui.toast('钟响了。把开盘截图开回汪言');
             target = chapter.back;
-            text = `故事 11/11 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+            text = `故事 11/12 · 送回汪言 · ${Math.ceil(mission.left)}s`;
           }
         } else text = chapter.objective;
       } else {
@@ -5797,7 +5868,7 @@ export class Game {
           return;
         }
         target = chapter.back;
-        text = `故事 11/11 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+        text = `故事 11/12 · 送回汪言 · ${Math.ceil(mission.left)}s`;
         done = dist2(here.x, here.z, chapter.back.x, chapter.back.z) < backR * backR;
       }
     }
@@ -5836,7 +5907,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 9/11 · 先下车，再走进金库门' : '故事 9/11 · 走进金库门',
+        text: this.vehicle ? '故事 9/12 · 先下车，再走进金库门' : '故事 9/12 · 走进金库门',
         done: false,
       };
     }
@@ -5850,7 +5921,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 9/11 · 搬走储备 ${got.filter(Boolean).length}/3`,
+          text: `故事 9/12 · 搬走储备 ${got.filter(Boolean).length}/3`,
           done: false,
         };
       }
@@ -5861,7 +5932,7 @@ export class Game {
     }
     return {
       target: chapter.escape,
-      text: `故事 9/11 · 逃回安全屋 · ${this.wanted} 星`,
+      text: `故事 9/12 · 逃回安全屋 · ${this.wanted} 星`,
       done: dist2(here.x, here.z, chapter.escape.x, chapter.escape.z) < chapter.escape.r ** 2,
     };
   }
@@ -5885,7 +5956,8 @@ export class Game {
   finishStory(chapter) {
     if (!this.mission || this.mission.id !== chapter.id) return;
     this.mission = null;
-    if (chapter.kind === 'vault' || chapter.kind === 'raid') {
+    if (this.memeRing) this.memeRing.visible = false;
+    if (chapter.kind === 'vault' || chapter.kind === 'raid' || chapter.kind === 'meme') {
       this.wanted = 0;
       this.ensurePolice(true);
     }
@@ -5903,6 +5975,10 @@ export class Game {
       this.noteTrack('raid', 1);
       if (clean) this.noteTrack('getaway', 1);
     } else if (chapter.kind === 'bell') this.noteTrack('bell', 1);
+    else if (chapter.kind === 'meme') {
+      this.noteTrack('launch', 1);
+      this.noteTrack('meme', 1);
+    }
     else this.noteTrack(null, 0);
     this.walletSig = '';
     this.objectiveSig = '';
@@ -6364,12 +6440,178 @@ export class Game {
     this.syncRide(boat, 0);
   }
 
+  memeStorySpot(chapter, mission) {
+    if (!chapter || !mission) return null;
+    if (mission.phase === 'hold') return chapter.hold;
+    if (mission.phase === 'run') return chapter.drop;
+    const got = mission.got || [];
+    const left = chapter.signals.findIndex((_, index) => !got[index]);
+    return left >= 0 ? chapter.signals[left] : chapter.signals[0];
+  }
+
+  placeMemeRing(spot, radius, on) {
+    if (!this.memeRing) return;
+    this.memeRing.visible = !!on;
+    if (!on || !spot) return;
+    this.memeRing.position.set(spot.x, 0.25, spot.z);
+    const scale = Math.max(0.55, radius / 8);
+    this.memeRing.scale.set(scale, scale, scale);
+  }
+
+  updateMemeStory(chapter, mission, here, dt) {
+    const phone = this.phoneLayout();
+    mission.got = mission.got || chapter.signals.map(() => false);
+    if (mission.phase === 'go' || mission.phase === 'light') {
+      mission.phase = 'light';
+      chapter.signals.forEach((spot, index) => {
+        const radius = phone ? spot.rPhone : spot.r;
+        if (!mission.got[index] && dist2(here.x, here.z, spot.x, spot.z) < radius * radius) {
+          mission.got[index] = true;
+          this.audio.coin();
+          this.ui.toast(`喊单信号 ${mission.got.filter(Boolean).length}/3`);
+        }
+      });
+      const lit = mission.got.filter(Boolean).length;
+      if (lit >= chapter.signals.length) {
+        mission.phase = 'hold';
+        mission.held = 0;
+        mission.left = phone ? chapter.limitPhone : chapter.limit;
+        this.wanted = Math.max(this.wanted, 3);
+        this.ensurePolice(true);
+        this.ui.toast('空头来砸盘了。去交易所门口护盘');
+      } else {
+        const target = this.memeStorySpot(chapter, mission);
+        const radius = phone ? target.rPhone : target.r;
+        this.placeMemeRing(target, radius, true);
+        return { target, text: `故事 12/12 · 点亮喊单 ${lit}/3`, done: false };
+      }
+    }
+    if (mission.phase === 'hold') {
+      mission.left = (mission.left ?? (phone ? chapter.limitPhone : chapter.limit)) - dt;
+      if (mission.left <= 0) {
+        this.placeMemeRing(null, 0, false);
+        this.failMission('护盘窗口关了。再去找汪言');
+        return { failed: true };
+      }
+      const radius = phone ? chapter.hold.rPhone : chapter.hold.r;
+      const inside = dist2(here.x, here.z, chapter.hold.x, chapter.hold.z) < radius * radius;
+      if (inside) mission.held = (mission.held || 0) + dt;
+      const need = phone ? chapter.holdNeedPhone : chapter.holdNeed;
+      this.placeMemeRing(chapter.hold, radius, true);
+      if ((mission.held || 0) >= need) {
+        mission.phase = 'run';
+        this.ui.toast('盘护住了。把发射密钥送回安全屋');
+      } else {
+        const leftHold = Math.max(0, Math.ceil(need - (mission.held || 0)));
+        const text = inside
+          ? `故事 12/12 · 护盘 ${leftHold}s · ${Math.ceil(mission.left)}s`
+          : `故事 12/12 · 回交易所护盘 · ${Math.ceil(mission.left)}s`;
+        return { target: chapter.hold, text, done: false };
+      }
+    }
+    mission.left = (mission.left ?? (phone ? chapter.limitPhone : chapter.limit)) - dt;
+    if (mission.left <= 0) {
+      this.placeMemeRing(null, 0, false);
+      this.failMission('发射窗口关了。再去找汪言');
+      return { failed: true };
+    }
+    const dropR = phone ? chapter.drop.rPhone : chapter.drop.r;
+    this.placeMemeRing(chapter.drop, dropR, true);
+    return {
+      target: chapter.drop,
+      text: `故事 12/12 · 送回安全屋 · ${Math.ceil(mission.left)}s`,
+      done: dist2(here.x, here.z, chapter.drop.x, chapter.drop.z) < dropR * dropR,
+    };
+  }
+
+  beginMeme() {
+    if (this.meme) {
+      this.ui.toast('这一轮喊单还没喊完');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.moto) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完');
+      return false;
+    }
+    if (this.time < (this.memeClock || 0)) {
+      this.ui.toast(`下一轮还在预热，${Math.ceil(this.memeClock - this.time)} 秒后再来`);
+      return false;
+    }
+    const phone = this.phoneLayout();
+    this.meme = { stop: 0, left: phone ? MEME.timePhone : MEME.time };
+    this.objectiveSig = '';
+    this.audio.resume();
+    this.ui.toast('午夜喊单开始。限时点亮两处信号，再回到夜市');
+    return true;
+  }
+
+  failMeme(reason) {
+    this.meme = null;
+    this.memeClock = this.time + MEME.cool;
+    if (this.memeRing && this.mission?.id !== 'story-meme') this.memeRing.visible = false;
+    this.objectiveSig = '';
+    this.audio.fail();
+    if (reason) this.ui.toast(reason);
+  }
+
+  tickMeme(dt) {
+    if (!this.meme) return;
+    if (this.mission?.id === 'story-meme') {
+      this.meme = null;
+      return;
+    }
+    const phone = this.phoneLayout();
+    const run = this.meme;
+    run.left -= dt;
+    if (run.left <= 0) {
+      this.failMeme('超时了，这一轮喊单不算');
+      return;
+    }
+    const goingBack = run.stop >= MEME.stops.length;
+    const spot = goingBack ? MEME : MEME.stops[run.stop];
+    const radius = goingBack
+      ? (phone ? MEME.rPhone : MEME.r)
+      : (phone ? MEME.rStopPhone : MEME.rStop);
+    this.placeMemeRing(spot, radius, true);
+    const here = this.focus();
+    if (dist2(here.x, here.z, spot.x, spot.z) <= radius * radius) {
+      if (!goingBack) {
+        run.stop += 1;
+        this.audio.coin();
+        this.ui.toast(run.stop >= MEME.stops.length ? '信号齐了，回夜市交货' : `喊单 ${run.stop}/${MEME.stops.length}`);
+      } else {
+        this.meme = null;
+        this.memeClock = this.time + MEME.cool;
+        this.placeMemeRing(null, 0, false);
+        this.usd += MEME.prize;
+        this.bal.ORNG += MEME.orng;
+        this.rep += 12;
+        this.walletSig = '';
+        this.objectiveSig = '';
+        this.audio.success();
+        this.ui.toast(`喊单完成，+${fmtUsd(MEME.prize)}，+${MEME.orng} ORNG`);
+        this.noteTrack('meme', 1);
+        this.save();
+        return;
+      }
+    }
+    const secs = Math.ceil(run.left);
+    const text = run.stop >= MEME.stops.length
+      ? `午夜喊单 · 回夜市 · ${secs}s`
+      : `午夜喊单 · ${run.stop + 1}/${MEME.stops.length} · ${secs}s`;
+    this.showMarker(run.stop >= MEME.stops.length ? MEME : MEME.stops[run.stop], text);
+  }
+
   beginMoto() {
     if (this.moto) {
       this.ui.toast('这一单还没送完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist) {
+    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.meme) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
