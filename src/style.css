@@ -811,3 +811,5 @@ html.phone:not(.portrait) #who {
   max-width: 28vw;
 }
 html.phone .cut-card, html.phone #auth .menu-card, html.phone #board .modal-card, html.phone #journal .modal-card { width: min(100%, 520px); }
+html.phone.portrait .cut-card { margin: 0 12px calc(236px + var(--sab)); }
+html.phone:not(.portrait) .cut-card { margin: 0 12px calc(176px + var(--sab)); }

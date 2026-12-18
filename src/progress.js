@@ -24,6 +24,7 @@ export const QUEST_POOL = [
   { id: 'gift', name: '给附近的人发一个红包', need: 1, reward: 600, track: 'gift' },
   { id: 'moto', name: '骑摩托送完一次空投', need: 1, reward: 900, track: 'moto' },
   { id: 'zero', name: '跑完一趟归零高速', need: 1, reward: 1000, track: 'zero' },
+  { id: 'meme', name: '做完一次午夜喊单', need: 1, reward: 900, track: 'meme' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -57,6 +58,8 @@ export const ACHIEVEMENTS = [
   { id: 'hongbao', name: '红包出手', desc: '给附近的玩家发过一个红包', stat: 'gifts', need: 1, reward: 400 },
   { id: 'courier', name: '空投骑手', desc: '骑链轮摩托把空投送到三个点', stat: 'motos', need: 1, reward: 700 },
   { id: 'zero', name: '高速归零', desc: '在南边高速跑完归零高速并拿到名次', stat: 'zeros', need: 1, reward: 800 },
+  { id: 'launch', name: '午夜发射', desc: '点亮三处喊单，护住盘，再把发射密钥送回安全屋', stat: 'memeStories', need: 1, reward: 1200 },
+  { id: 'shill', name: '街上再喊一轮', desc: '做完一次午夜喊单', stat: 'memes', need: 1, reward: 500 },
   { id: 'drop_bag', name: '先到先得', desc: '抢走一次空投', stat: 'airdrops', need: 1, reward: 600 },
   { id: 'dip', name: '闪崩抄底', desc: '在闪崩时于交易所抄底', stat: 'crashes', need: 1, reward: 700 },
   { id: 'shout', name: '喊单一声', desc: '参加一次街头拉盘', stat: 'pumps', need: 1, reward: 650 },
@@ -96,6 +99,8 @@ const TRACK_STAT = {
   gift: 'gifts',
   moto: 'motos',
   zero: 'zeros',
+  meme: 'memes',
+  launch: 'memeStories',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -136,6 +141,8 @@ export function emptyStats() {
     gifts: 0,
     motos: 0,
     zeros: 0,
+    memes: 0,
+    memeStories: 0,
   };
 }
 
