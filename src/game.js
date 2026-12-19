@@ -2401,6 +2401,7 @@ export class Game {
     if (this.trySeed()) return;
     if (this.tryLiq()) return;
     if (this.tryRug()) return;
+    if ((this.shock?.kind === 'pin' || this.shock?.kind === 'crash') && this.tryShock()) return;
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
@@ -3459,11 +3460,11 @@ export class Game {
     if (this.turfPay < 40) return;
     const minutes = this.turfPay / 60;
     this.turfPay = 0;
-    const pay = Math.round(incomePerMin(this.turf.owned) * minutes);
+    const pay = Math.round(incomePerMin(this.turf.owned) * minutes * (this.shock?.kind === 'bull' ? 2 : 1));
     if (pay <= 0) return;
     this.usd += pay;
     this.walletSig = '';
-    this.ui.toast(`地盘抽成 +${fmtUsd(pay)}`);
+    this.ui.toast(`地盘抽成 +${fmtUsd(pay)}${this.shock?.kind === 'bull' ? ' · 牛市' : ''}`);
     this.save();
   }
 
@@ -3962,9 +3963,57 @@ export class Game {
 
   beginShock(kind, at) {
     this.endShock('quiet');
-    const next = kind === 'crash' || kind === 'pump' || kind === 'drop' ? kind : 'drop';
+    const known = kind === 'crash' || kind === 'pump' || kind === 'drop' || kind === 'whale' || kind === 'bull' || kind === 'pin';
+    const next = known ? kind : 'drop';
     this.shockKind = next;
-    if (next === 'crash') {
+    if (next === 'whale') {
+      const started = this.beginLiq({ whale: true });
+      if (!started) {
+        this.beginShock('drop', at);
+        return;
+      }
+      this.shock = {
+        kind: 'whale',
+        coin: 'VICE',
+        x: this.liqCar?.x || SPOTS.exchange.x,
+        z: this.liqCar?.z || SPOTS.exchange.z,
+        name: '巨鲸清算',
+        life: this.liq?.life || 40,
+        dur: this.liq?.life || 40,
+        ticker: '巨鲸清算',
+        label: '巨鲸清算 · 截下清算车',
+      };
+      this.ui.toast('巨鲸清算车开出来了。截下它，能拿到维斯链和大橙子币');
+    } else if (next === 'bull') {
+      this.shock = {
+        kind: 'bull',
+        coin: 'ORNG',
+        x: SPOTS.exchange.x,
+        z: SPOTS.exchange.z,
+        name: '交易所',
+        life: 28,
+        dur: 28,
+        ticker: '牛市狂潮',
+        label: '牛市狂潮 · 现金收益翻倍',
+      };
+      setShockMult('ORNG', 1.45);
+      this.noteTrack('bull', 1);
+      this.ui.toast('牛市狂潮。这半分钟里地盘抽成和 ATM 翻倍');
+    } else if (next === 'pin') {
+      this.shock = {
+        kind: 'pin',
+        coin: 'ORNG',
+        x: SPOTS.exchange.x,
+        z: SPOTS.exchange.z,
+        name: '交易所',
+        life: 20,
+        dur: 20,
+        ticker: '插针',
+        label: '插针 · 去交易所按 E 卖掉 ORNG',
+      };
+      setShockMult('ORNG', 2.8);
+      this.ui.toast('大橙子币插针拉高。窗口很短，去交易所卖掉');
+    } else if (next === 'crash') {
       const coin = CRASH_COINS[Math.floor(this.rng() * CRASH_COINS.length)];
       this.shock = {
         kind: 'crash',
@@ -4024,6 +4073,13 @@ export class Game {
     const t = 1 - Math.max(0, shock.life) / shock.dur;
     if (shock.kind === 'crash') setShockMult(shock.coin, 0.42 + t * 0.58);
     if (shock.kind === 'pump') setShockMult('ORNG', shock.done ? 2.5 : 1.15 + (1 - t) * 0.95);
+    if (shock.kind === 'pin') setShockMult('ORNG', shock.done ? 0.55 : 2.8 - t * 0.6);
+    if (shock.kind === 'bull') setShockMult('ORNG', 1.45);
+    if (shock.kind === 'whale' && this.liqCar) {
+      shock.x = this.liqCar.x;
+      shock.z = this.liqCar.z;
+      shock.life = Math.max(shock.life, this.liq?.life || 0);
+    }
     if (this.crate?.visible) {
       this.crate.position.y = Math.sin(this.time * 3) * 0.08;
       const ring = this.crate.children[3];
@@ -4037,7 +4093,7 @@ export class Game {
   }
 
   presentShock() {
-    if (!this.shock) return;
+    if (!this.shock || this.shock.kind === 'whale') return;
     this.showMarker(this.shock, this.shock.label);
   }
 
@@ -4048,6 +4104,7 @@ export class Game {
     if (this.shock.kind === 'crash' && d < 64) return '按 E 花 $500 抄底';
     if (this.shock.kind === 'pump' && d < 49) return '按 E 喊单。监管会记一星';
     if (this.shock.kind === 'drop' && d < 12) return '走近就能抢走空投';
+    if (this.shock.kind === 'pin' && d < 64) return '按 E 卖掉 400 ORNG，插针价更高';
     return '';
   }
 
@@ -4069,7 +4126,31 @@ export class Game {
       this.tryClaimDrop(true);
       return true;
     }
+    if (this.shock.kind === 'pin') {
+      if (d > 64) return false;
+      this.sellPin();
+      return true;
+    }
     return false;
+  }
+
+  sellPin() {
+    const shock = this.shock;
+    if (!shock || shock.kind !== 'pin' || shock.done) return;
+    if ((this.bal.ORNG || 0) < 400) {
+      this.ui.toast('大橙子币不够 400，插针卖不出去');
+      this.audio.fail();
+      return;
+    }
+    const price = Math.max(0.01, getPrices().ORNG);
+    this.bal.ORNG -= 400;
+    this.usd += Math.round(400 * price * 1.15);
+    shock.done = true;
+    this.walletSig = '';
+    this.audio.success();
+    this.ui.toast('插针卖掉了。窗口一关，价格会砸回去');
+    this.noteTrack('pin', 1);
+    this.endShock('bought');
   }
 
   buyDip() {
@@ -4186,11 +4267,15 @@ export class Game {
     clearShockMults();
     if (this.crate) this.crate.visible = false;
     if (shock.runner) shock.runner.shockRunner = false;
+    if (shock.kind === 'whale' && this.liq?.whale && why === 'quiet') this.endLiq('quiet');
     this.shock = null;
     this.objectiveSig = '';
     if (why === 'expire') {
       if (shock.kind === 'drop') this.ui.toast('空投超时，箱子锁上了');
       else if (shock.kind === 'crash') this.ui.toast('闪崩结束，价格弹回去了');
+      else if (shock.kind === 'bull') this.ui.toast('牛市过去了，收益回到平常');
+      else if (shock.kind === 'pin') this.ui.toast('插针结束，大橙子币砸回去了');
+      else if (shock.kind === 'whale') this.ui.toast('清算车开走了');
       else this.ui.toast('这场拉盘凉了');
     }
     if (why !== 'quiet') this.pushPrices();
@@ -4703,13 +4788,14 @@ export class Game {
           return true;
         }
         this.atmUse = this.time + 18;
-        this.usd += 220;
+        const atmPay = this.shock?.kind === 'bull' ? 440 : 220;
+        this.usd += atmPay;
         this.rep += 8;
         this.walletSig = '';
         this.noteDaily('atm');
         this.noteTrack('atm', 1);
         this.audio.coin();
-        this.ui.toast('ATM 兑出 $220');
+        this.ui.toast(`ATM 兑出 $${atmPay}${this.shock?.kind === 'bull' ? ' · 牛市' : ''}`);
         return true;
       }
       if (job.kind === 'race') {
@@ -6991,9 +7077,9 @@ export class Game {
     }
   }
 
-  beginLiq() {
+  beginLiq(opts = {}) {
     if (this.liq) {
-      this.ui.toast('这辆爆仓车还在路上');
+      if (!opts.whale) this.ui.toast('这辆爆仓车还在路上');
       return false;
     }
     if (this.seed) {
@@ -7008,7 +7094,7 @@ export class Game {
       this.ui.toast('先把手头的事做完');
       return false;
     }
-    if (this.time < this.liqClock) {
+    if (!opts.whale && this.time < this.liqClock) {
       this.ui.toast(`清算所还在对账，${Math.ceil(this.liqClock - this.time)} 秒后再接`);
       return false;
     }
@@ -7044,9 +7130,10 @@ export class Game {
       life: Math.max(26, Math.min(58, (length / speed) * 1.55)),
       speed,
       stuck: 0,
+      whale: !!opts.whale,
     };
     this.syncRide(car, 0);
-    this.ui.toast('爆仓车往币安娜开了。上车去截，别让交易所先平仓');
+    this.ui.toast(opts.whale ? '清算车往币安娜开了。截下它' : '爆仓车往币安娜开了。上车去截，别让交易所先平仓');
     this.audio.resume();
     return true;
   }
@@ -7120,7 +7207,7 @@ export class Game {
     }
     const secs = Math.max(1, Math.ceil(run.life));
     const verb = this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动截下' : '按 E 截下';
-    this.showMarker({ x: car.x, z: car.z, name: '爆仓车' }, `爆仓车 ${secs}s · ${verb}`);
+    this.showMarker({ x: car.x, z: car.z, name: run.whale ? '清算车' : '爆仓车' }, `${run.whale ? '巨鲸清算' : '爆仓车'} ${secs}s · ${verb}`);
   }
 
   liqPrompt() {
@@ -7136,14 +7223,27 @@ export class Game {
     const here = this.focus();
     const reach = this.quality === 'low' ? 10 : 7.5;
     if (Math.hypot(this.liqCar.x - here.x, this.liqCar.z - here.z) > reach) return false;
-    this.usd += 980;
-    this.bal.PEEL = Math.round((this.bal.PEEL || 0) + 8000);
-    this.rep += 10;
-    this.walletSig = '';
-    this.addWanted(1, '截下爆仓车');
-    this.audio.success();
-    this.ui.toast('截下爆仓车，+$980，剥了 +8000');
-    this.noteTrack('liq', 1);
+    if (this.liq.whale) {
+      this.usd += 600;
+      this.bal.VICE = (this.bal.VICE || 0) + 6;
+      this.bal.ORNG += 700;
+      this.rep += 12;
+      this.walletSig = '';
+      this.addWanted(1, '截下清算车');
+      this.audio.success();
+      this.ui.toast('截下巨鲸清算车，+$600，维斯链 +6，ORNG +700');
+      this.noteTrack('whale', 1);
+      this.noteTrack('liq', 1);
+    } else {
+      this.usd += 980;
+      this.bal.PEEL = Math.round((this.bal.PEEL || 0) + 8000);
+      this.rep += 10;
+      this.walletSig = '';
+      this.addWanted(1, '截下爆仓车');
+      this.audio.success();
+      this.ui.toast('截下爆仓车，+$980，剥了 +8000');
+      this.noteTrack('liq', 1);
+    }
     this.noteTrack('job', 1);
     this.endLiq('caught');
     return true;
@@ -7168,6 +7268,7 @@ export class Game {
     } else if (why === 'caught') {
       this.liqClock = this.time + (this.quality === 'low' ? 18 : 22);
     }
+    if (this.shock?.kind === 'whale' && why !== 'quiet') this.endShock(why === 'caught' ? 'claimed' : 'expire');
   }
 
   beginSeed() {

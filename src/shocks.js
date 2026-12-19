@@ -31,7 +31,7 @@ export function readShocks(raw) {
 }
 
 export function rollShock(rng, previous) {
-  const kinds = ['crash', 'drop', 'pump'];
+  const kinds = ['crash', 'drop', 'pump', 'whale', 'bull', 'pin'];
   let kind = kinds[Math.floor(rng() * kinds.length)];
   if (kind === previous) kind = kinds[(kinds.indexOf(kind) + 1) % kinds.length];
   return kind;

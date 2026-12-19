@@ -426,6 +426,8 @@ html.phone #ticker {
   transform: none;
   padding: 4px 10px;
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 html.phone #race-hud { font-size: 64px; top: 34%; }
 html.phone #way {
@@ -539,6 +541,7 @@ html.phone .touch-buttons button {
   height: 52px;
   font-size: 15px;
   padding: 0;
+  touch-action: none;
 }
 html.phone #vitals {
   right: calc(10px + var(--sar));
