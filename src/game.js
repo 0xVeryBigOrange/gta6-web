@@ -754,8 +754,10 @@ export class Game {
   }
 
   makeVehicle(id, x, z, yaw, flags = {}) {
-    const def = VEHICLES.find((item) => item.id === id);
-    const mesh = this.templates[id].clone(true);
+    const def = VEHICLES.find((item) => item.id === id) || VEHICLES.find((item) => item.id === 'sedan');
+    const src = this.templates[id] || this.templates.sedan;
+    if (!def || !src) return null;
+    const mesh = src.clone(true);
     const cast = this.quality !== 'low' && !flags.ai && !flags.traffic && !flags.parked && !flags.street;
     mesh.traverse((obj) => {
       if (!obj.isMesh) return;
@@ -886,6 +888,7 @@ export class Game {
     for (let i = 0; i < trafficN; i += 1) {
       const id = ['sedan', 'taxi', 'suv', 'sport'][i % 4];
       const car = this.makeVehicle(id, 0, 0, 0, { traffic: true });
+      if (!car) continue;
       car.mesh.traverse((obj) => {
         if (obj.isMesh) obj.castShadow = false;
       });
@@ -894,6 +897,7 @@ export class Game {
     for (let i = 0; i < (lite ? 3 : 8); i += 1) {
       const id = ['sedan', 'taxi', 'suv'][i % 3];
       const car = this.makeVehicle(id, 0, 0, 0, { parked: true });
+      if (!car) continue;
       car.parked = true;
       car.mesh.traverse((obj) => {
         if (obj.isMesh) obj.castShadow = false;
@@ -910,14 +914,16 @@ export class Game {
     }
 
     this.raceAiCar = this.makeVehicle('race', 0, -400, 0, { ai: true });
-    this.raceAiCar.mesh.visible = false;
-    this.raceAiCar.mesh.traverse((obj) => {
-      if (!obj.isMesh || !obj.material) return;
-      const mat = obj.material.clone();
-      mat.color = new THREE.Color(0x9fd4ff);
-      obj.material = mat;
-      obj.castShadow = false;
-    });
+    if (this.raceAiCar) {
+      this.raceAiCar.mesh.visible = false;
+      this.raceAiCar.mesh.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return;
+        const mat = obj.material.clone();
+        mat.color = new THREE.Color(0x9fd4ff);
+        obj.material = mat;
+        obj.castShadow = false;
+      });
+    }
   }
 
   spawnDressing() {
@@ -2512,6 +2518,13 @@ export class Game {
   }
 
   addRoofBanner(car, text) {
+    if (car.banner) {
+      car.banner.material?.map?.dispose();
+      car.banner.material?.dispose();
+      car.banner.geometry?.dispose();
+      car.banner.removeFromParent();
+      car.banner = null;
+    }
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 64;
@@ -2534,6 +2547,7 @@ export class Game {
     board.position.set(0, 1.85, 0);
     board.rotation.y = Math.PI;
     car.mesh.add(board);
+    car.banner = board;
   }
 
   teleport(x, z, y = null) {
@@ -3794,6 +3808,7 @@ export class Game {
     let car = this.vehicles.find((item) => item.getaway);
     if (car) return car;
     car = this.makeVehicle('suv', chapter.car.x, chapter.car.z, Math.PI, { parked: true });
+    if (!car) return null;
     car.getaway = true;
     car.hotwired = true;
     const mark = new THREE.Mesh(
@@ -4387,6 +4402,10 @@ export class Game {
     if (!car) {
       car = this.vehicles.find((item) => item.id === 'flame' && item.personal && !item.ai);
       if (!car) car = this.makeVehicle('flame', track.start.x, track.start.z, track.start.yaw, { personal: true });
+      if (!car) {
+        this.ui.toast('赛车还在路上，过一会儿再发车');
+        return;
+      }
       car.hotwired = true;
       this.seatIn(car);
     }
@@ -6427,6 +6446,11 @@ export class Game {
       return false;
     }
     const car = this.ensureRugCar();
+    if (!car) {
+      this.ui.toast('跑路车还在路上，过一会儿再接');
+      this.rugClock = this.time + 8;
+      return false;
+    }
     car.x = points[0].x;
     car.z = points[0].z;
     car.y = 0;
@@ -6456,6 +6480,7 @@ export class Game {
   ensureRugCar() {
     if (this.rugCar) return this.rugCar;
     const car = this.makeVehicle('sport', 30, -535, 0, {});
+    if (!car) return null;
     car.mesh.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
       obj.castShadow = false;
@@ -7112,6 +7137,12 @@ export class Game {
       return false;
     }
     const car = this.ensureLiqCar();
+    if (!car) {
+      this.ui.toast('清算车还在路上，过一会儿再接');
+      this.liqClock = this.time + 8;
+      return false;
+    }
+    this.addRoofBanner(car, opts.whale ? '巨鲸' : '爆仓');
     car.x = points[0].x;
     car.z = points[0].z;
     car.y = 0;
@@ -7141,6 +7172,7 @@ export class Game {
   ensureLiqCar() {
     if (this.liqCar) return this.liqCar;
     const car = this.makeVehicle('sport', 0, -520, 0, {});
+    if (!car) return null;
     car.mesh.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
       obj.castShadow = false;
@@ -7307,6 +7339,11 @@ export class Game {
       return false;
     }
     const cars = this.ensureSeedCars();
+    if (!cars?.lead || !cars?.escort) {
+      this.ui.toast('押运车还在路上，过一会儿再接');
+      this.seedClock = this.time + 8;
+      return false;
+    }
     const lead = cars.lead;
     lead.x = points[0].x;
     lead.z = points[0].z;
@@ -7352,6 +7389,7 @@ export class Game {
       car.mesh.visible = false;
     };
     const lead = this.makeVehicle('suv', 40, -540, 0, {});
+    if (!lead) return null;
     paint(lead, 0x241018, '种子');
     const ring = new THREE.Mesh(
       new THREE.TorusGeometry(2.3, 0.07, 6, 18),
@@ -7361,6 +7399,7 @@ export class Game {
     ring.position.y = 0.16;
     lead.mesh.add(ring);
     const escort = this.makeVehicle('sedan', 20, -540, 0, {});
+    if (!escort) return null;
     paint(escort, 0x14161c, '押运');
     this.seedCar = lead;
     this.seedEscort = escort;
