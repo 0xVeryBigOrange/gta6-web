@@ -634,9 +634,9 @@ export function buildWorld(scene, assets, quality = 'high') {
   const perColor = Math.ceil(neonCount / neonMats.length);
   neonMats.forEach((mat, colorIndex) => {
     const posts = new THREE.InstancedMesh(postGeo, mat, perColor);
-    const caps = new THREE.InstancedMesh(capGeo, mat, perColor);
+    const caps = lite ? null : new THREE.InstancedMesh(capGeo, mat, perColor);
     posts.castShadow = false;
-    caps.castShadow = false;
+    if (caps) caps.castShadow = false;
     let written = 0;
     for (let i = colorIndex; i < neonCount; i += neonMats.length) {
       const x = (lite ? -56 : -128) + i * (lite ? 16 : 15);
@@ -646,20 +646,27 @@ export function buildWorld(scene, assets, quality = 'high') {
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       posts.setMatrixAt(written, dummy.matrix);
-      dummy.position.y = 2.48;
-      dummy.updateMatrix();
-      caps.setMatrixAt(written, dummy.matrix);
+      if (caps) {
+        dummy.position.y = 2.48;
+        dummy.updateMatrix();
+        caps.setMatrixAt(written, dummy.matrix);
+      }
       written += 1;
     }
     dummy.scale.set(0, 0, 0);
     dummy.updateMatrix();
     for (; written < perColor; written += 1) {
       posts.setMatrixAt(written, dummy.matrix);
-      caps.setMatrixAt(written, dummy.matrix);
+      if (caps) caps.setMatrixAt(written, dummy.matrix);
     }
     posts.instanceMatrix.needsUpdate = true;
-    caps.instanceMatrix.needsUpdate = true;
-    root.add(posts, caps);
+    posts.computeBoundingSphere();
+    root.add(posts);
+    if (caps) {
+      caps.instanceMatrix.needsUpdate = true;
+      caps.computeBoundingSphere();
+      root.add(caps);
+    }
   });
   const paintMarquee = (title, line, bar) => {
     const canvas = document.createElement('canvas');

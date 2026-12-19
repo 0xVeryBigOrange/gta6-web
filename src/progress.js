@@ -25,6 +25,7 @@ export const QUEST_POOL = [
   { id: 'moto', name: '骑摩托送完一次空投', need: 1, reward: 900, track: 'moto' },
   { id: 'zero', name: '跑完一趟归零高速', need: 1, reward: 1000, track: 'zero' },
   { id: 'meme', name: '做完一次午夜喊单', need: 1, reward: 900, track: 'meme' },
+  { id: 'whale', name: '截下一次巨鲸清算', need: 1, reward: 1000, track: 'whale' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -65,6 +66,8 @@ export const ACHIEVEMENTS = [
   { id: 'shout', name: '喊单一声', desc: '参加一次街头拉盘', stat: 'pumps', need: 1, reward: 650 },
   { id: 'raid', name: '机房空了', desc: '完成冷钱包机房抢劫', stat: 'raids', need: 1, reward: 1600 },
   { id: 'getaway', name: '车还在', desc: '开着逃跑车把赃款送回安全屋', stat: 'getaways', need: 1, reward: 900 },
+  { id: 'whale', name: '清算到手', desc: '截下一辆街上刷出的巨鲸清算车', stat: 'whales', need: 1, reward: 800 },
+  { id: 'pin', name: '插针卖掉', desc: '在插针窗口里把大橙子币卖给交易所', stat: 'pins', need: 1, reward: 600 },
 ];
 
 const TRACK_STAT = {
@@ -101,6 +104,9 @@ const TRACK_STAT = {
   zero: 'zeros',
   meme: 'memes',
   launch: 'memeStories',
+  whale: 'whales',
+  bull: 'bulls',
+  pin: 'pins',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -143,6 +149,9 @@ export function emptyStats() {
     zeros: 0,
     memes: 0,
     memeStories: 0,
+    whales: 0,
+    bulls: 0,
+    pins: 0,
   };
 }
 
