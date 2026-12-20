@@ -26,6 +26,8 @@ export const QUEST_POOL = [
   { id: 'zero', name: '跑完一趟归零高速', need: 1, reward: 1000, track: 'zero' },
   { id: 'meme', name: '做完一次午夜喊单', need: 1, reward: 900, track: 'meme' },
   { id: 'whale', name: '截下一次巨鲸清算', need: 1, reward: 1000, track: 'whale' },
+  { id: 'tune', name: '在改装车库改一次车', need: 1, reward: 700, track: 'tune' },
+  { id: 'glow', name: '点亮一次霓虹底盘灯', need: 1, reward: 650, track: 'glow' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -68,6 +70,8 @@ export const ACHIEVEMENTS = [
   { id: 'getaway', name: '车还在', desc: '开着逃跑车把赃款送回安全屋', stat: 'getaways', need: 1, reward: 900 },
   { id: 'whale', name: '清算到手', desc: '截下一辆街上刷出的巨鲸清算车', stat: 'whales', need: 1, reward: 800 },
   { id: 'pin', name: '插针卖掉', desc: '在插针窗口里把大橙子币卖给交易所', stat: 'pins', need: 1, reward: 600 },
+  { id: 'tune', name: '进过车间', desc: '在链上改装车库完成一次改装', stat: 'tunes', need: 1, reward: 500 },
+  { id: 'glow', name: '底盘会发光', desc: '给车点亮一圈霓虹底盘灯', stat: 'glows', need: 1, reward: 450 },
 ];
 
 const TRACK_STAT = {
@@ -107,6 +111,8 @@ const TRACK_STAT = {
   whale: 'whales',
   bull: 'bulls',
   pin: 'pins',
+  tune: 'tunes',
+  glow: 'glows',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -152,6 +158,8 @@ export function emptyStats() {
     whales: 0,
     bulls: 0,
     pins: 0,
+    tunes: 0,
+    glows: 0,
   };
 }
 

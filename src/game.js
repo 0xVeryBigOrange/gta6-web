@@ -67,6 +67,18 @@ import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from
 import { LIQ_HOME, pickLiqStart } from './liq.js';
 import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
 import { RUG_BUOY, RUG_DOCK, RUG_EDGE, pickRugStart } from './rug.js';
+import {
+  CUSTOMS,
+  GLOWS,
+  PAINTS,
+  UPGRADES,
+  applyRideLook,
+  emptyCustoms,
+  glowById,
+  paintById,
+  readCustoms,
+  tuneOf,
+} from './customs.js';
 
 const WEAPONS = {
   fist: { name: '拳头', dmg: 24, cd: 0.48, range: 2.3 },
@@ -184,6 +196,7 @@ export class Game {
     this.eventTimer = 20;
     this.daily = null;
     this.progress = restoreProgress(null);
+    this.customs = emptyCustoms();
     this.journalReturn = 'play';
     this.storyChapter = 0;
     this.asGuest = true;
@@ -255,6 +268,7 @@ export class Game {
     this.ui.onAcceptMission = (id) => this.acceptMission(id);
     this.ui.onAbandon = () => this.abandonMission();
     this.ui.onBuy = (id, pay) => this.buy(id, pay);
+    this.ui.onCustoms = (kind, id) => this.buyCustoms(kind, id);
     this.ui.onCloseModal = () => this.closeModal();
     this.ui.onGuest = () => this.playGuest();
     this.ui.onLogout = () => this.logout();
@@ -342,6 +356,9 @@ export class Game {
       spawnSeed: () => this.beginSeed(),
       spawnRug: () => this.beginRug(),
       startHeist: () => this.debugStartHeist(),
+      customsState: () => ({ ...this.customs, paints: [...(this.customs?.paints || [])], glows: [...(this.customs?.glows || [])] }),
+      openCustoms: () => this.openCustoms(),
+      buyCustoms: (kind, id) => this.buyCustoms(kind, id),
       socialState: () => ({
         line: this.saySprite?.userData?.line || '',
         show: !!this.saySprite?.visible,
@@ -871,6 +888,7 @@ export class Game {
     this.makeVehicle('heli', -380, 239, Math.PI / 2, { personal: true });
     this.makeVehicle('plane', -510, -390, Math.PI / 2, { personal: true });
     this.spawnDressing();
+    this.spawnCustoms();
   }
 
   spawnFleet() {
@@ -913,6 +931,7 @@ export class Game {
       car.yaw = Math.atan2(dx, dz);
     }
 
+    this.applyFleetLook();
     this.raceAiCar = this.makeVehicle('race', 0, -400, 0, { ai: true });
     if (this.raceAiCar) {
       this.raceAiCar.mesh.visible = false;
@@ -1374,7 +1393,10 @@ export class Game {
       accel *= 0.08;
       max = 3;
     }
-    if (ctrl.boost && v.kind !== 'boat') max *= 1.06;
+    const tune = this.rideTune(v);
+    accel *= tune.accel;
+    max *= tune.max;
+    if (ctrl.boost && v.kind !== 'boat') max *= tune.boost;
     const throttle = ctrl.axis.y;
     if (throttle > 0.05) v.speed += accel * throttle * dt;
     else if (throttle < -0.05) v.speed -= accel * 0.7 * dt;
@@ -1474,7 +1496,7 @@ export class Game {
     const step = Math.hypot(nx - v.x, nz - v.z);
     const missed = Math.hypot(next.x - nx, next.z - nz);
     const blocked = step > 0.35 && missed > step * 0.55;
-    if (Math.abs(v.speed) > 3 && next.x === v.x && next.z === v.z) v.speed *= 0.55;
+    if (Math.abs(v.speed) > 3 && next.x === v.x && next.z === v.z) v.speed *= this.rideTune(v).bump;
     v.x = next.x;
     v.z = next.z;
     return blocked;
@@ -2251,6 +2273,7 @@ export class Game {
       horizon,
     });
     setCarLamps(night);
+    this.syncUnderglow(night);
   }
 
   updateHud(dt) {
@@ -2300,6 +2323,8 @@ export class Game {
     if (this.vehicle?.kind === 'bike') bits.push('按住 Shift 或奔跑翘头，弯压太狠会摔');
     const here = this.nearestSpot();
     if (here) bits.push(here.prompt);
+    const customsLine = this.customsPrompt();
+    if (customsLine) bits.push(customsLine);
     if (!this.race) {
       const focus = this.focus();
       const meet = ACTIVITIES.find((job) => job.kind === 'race' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
@@ -2411,6 +2436,7 @@ export class Game {
     if (chainInteract(this)) return;
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
+    if (this.tryCustoms()) return;
     if (this.tryTurf()) return;
     if (!this.mission && this.guideStep < GUIDE.length && GUIDE[this.guideStep].until === 'interact') {
       this.guideStep += 1;
@@ -2640,11 +2666,194 @@ export class Game {
     }
     if (car) this.ownedCars.add(id);
     if (prop) this.ownedProps.add(id);
+    this.applyFleetLook();
     this.audio.success();
     this.ui.toast(`已买入 ${item.name}`);
     this.walletSig = '';
     this.save();
     this.closeModal();
+  }
+
+  rideTune(v) {
+    if (!v || v !== this.vehicle) return { max: 1, accel: 1, boost: 1.06, bump: 0.55 };
+    return tuneOf(this.customs);
+  }
+
+  customsReach() {
+    return this.phoneLayout() ? CUSTOMS.rPhone : CUSTOMS.r;
+  }
+
+  nearCustoms() {
+    const here = this.focus();
+    const reach = this.customsReach();
+    return dist2(here.x, here.z, CUSTOMS.x, CUSTOMS.z) <= reach * reach;
+  }
+
+  customsPrompt() {
+    if (!this.nearCustoms()) return '';
+    return this.layoutMode === 'port' || this.layoutMode === 'land' ? '按互动进链上改装车库' : '按 E 进链上改装车库';
+  }
+
+  tryCustoms() {
+    if (!this.nearCustoms()) return false;
+    this.openCustoms();
+    return true;
+  }
+
+  openCustoms() {
+    this.mode = 'modal';
+    this.modalKind = 'customs';
+    this.input.exitLock();
+    this.ui.openCustoms(this.customsModel());
+  }
+
+  customsModel() {
+    const data = readCustoms(this.customs);
+    return {
+      usd: this.usd,
+      paint: data.paint,
+      glow: data.glow,
+      engine: data.engine,
+      nitro: data.nitro,
+      armor: data.armor,
+      paints: PAINTS.map((item) => ({ ...item, owned: data.paints.includes(item.id), on: data.paint === item.id })),
+      glows: GLOWS.map((item) => ({ ...item, owned: data.glows.includes(item.id), on: data.glow === item.id })),
+      upgrades: UPGRADES.map((item) => ({
+        ...item,
+        level: data[item.id] || 0,
+        next: (data[item.id] || 0) >= 2 ? 0 : item.steps[data[item.id] || 0],
+      })),
+    };
+  }
+
+  buyCustoms(kind, id) {
+    const data = readCustoms(this.customs);
+    if (kind === 'paint') {
+      const item = paintById(id);
+      if (!data.paints.includes(item.id)) {
+        if (this.usd < item.price) {
+          this.ui.toast('现金不够喷这层漆');
+          return;
+        }
+        this.usd -= item.price;
+        data.paints.push(item.id);
+      }
+      data.paint = item.id;
+      this.customs = data;
+      this.applyFleetLook();
+      this.noteTrack('tune', 1);
+      this.ui.toast(item.id === 'stock' ? '漆回到原厂。街上又老实了' : `喷好了 ${item.name}`);
+    } else if (kind === 'glow') {
+      const item = glowById(id);
+      if (item.id && !data.glows.includes(item.id)) {
+        if (this.usd < item.price) {
+          this.ui.toast('现金不够装这圈灯');
+          return;
+        }
+        this.usd -= item.price;
+        data.glows.push(item.id);
+      }
+      data.glow = item.id;
+      this.customs = data;
+      this.applyFleetLook();
+      this.noteTrack('tune', 1);
+      if (item.id) this.noteTrack('glow', 1);
+      this.ui.toast(item.id ? `底盘灯换成 ${item.name}` : '底盘灯关了');
+    } else if (kind === 'upgrade') {
+      const item = UPGRADES.find((row) => row.id === id);
+      if (!item) return;
+      const level = data[item.id] || 0;
+      if (level >= 2) {
+        this.ui.toast(`${item.name}已经顶满`);
+        return;
+      }
+      const price = item.steps[level];
+      if (this.usd < price) {
+        this.ui.toast('现金不够升级');
+        return;
+      }
+      this.usd -= price;
+      data[item.id] = level + 1;
+      this.customs = data;
+      this.noteTrack('tune', 1);
+      this.ui.toast(`${item.name}升到 ${level + 1} 档`);
+    } else {
+      return;
+    }
+    this.audio.success();
+    this.walletSig = '';
+    this.save();
+    if (this.modalKind === 'customs') this.ui.openCustoms(this.customsModel());
+  }
+
+  applyFleetLook() {
+    const night = 1 - clamp(Math.sin((this.tod || 0.56) * Math.PI), 0, 1);
+    for (const car of this.vehicles || []) {
+      if (!car.personal || car.ai) continue;
+      applyRideLook(car, this.customs, night);
+    }
+  }
+
+  syncUnderglow(night) {
+    for (const car of this.vehicles || []) {
+      if (!car.underglow) continue;
+      const on = car.underglow.visible;
+      car.underglow.material.opacity = on ? 0.28 + night * 0.5 : 0;
+    }
+  }
+
+  spawnCustoms() {
+    if (this.customsBay) return;
+    const group = new THREE.Group();
+    group.position.set(CUSTOMS.x, 0, CUSTOMS.z);
+    const pad = new THREE.Mesh(
+      new THREE.BoxGeometry(8.4, 0.08, 10.2),
+      new THREE.MeshStandardMaterial({ color: 0x1a1424, roughness: 0.42, metalness: 0.28 }),
+    );
+    pad.position.y = 0.04;
+    pad.receiveShadow = true;
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(4.4, 0.08, 8, 28),
+      new THREE.MeshStandardMaterial({ color: 0x3df0ff, emissive: 0x3df0ff, emissiveIntensity: 1.4, roughness: 0.28 }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.1;
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.46, metalness: 0.4 });
+    const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 3.4, 6), postMat);
+    const postR = postL.clone();
+    postL.position.set(-2.6, 1.7, -3.6);
+    postR.position.set(2.6, 1.7, -3.6);
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#120814';
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.fillStyle = '#3df0ff';
+    ctx.fillRect(0, 0, 512, 10);
+    ctx.fillStyle = '#fff6ea';
+    ctx.font = '700 54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('链上改装', 256, 88);
+    ctx.fillStyle = '#ffb15e';
+    ctx.font = '28px sans-serif';
+    ctx.fillText('VICE CHAIN CUSTOMS', 256, 140);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.6, 2.1),
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.85,
+        roughness: 0.35,
+      }),
+    );
+    sign.position.set(0, 3.15, -3.6);
+    group.add(pad, ring, postL, postR, sign);
+    this.scene.add(group);
+    this.customsBay = group;
   }
 
   acceptMission(id) {
@@ -2901,6 +3110,8 @@ export class Game {
     this.raceBest = readRaceBests(data.raceBest);
     this.turf = readTurf(data.turf);
     this.shocks = readShocks(data.shocks);
+    this.customs = readCustoms(data.customs);
+    this.applyFleetLook();
     this.endShock('quiet');
     this.endLiq('quiet');
     this.endSeed('quiet');
@@ -2959,6 +3170,7 @@ export class Game {
         crashes: this.shocks?.crashes || 0,
         pumps: this.shocks?.pumps || 0,
       },
+      customs: readCustoms(this.customs),
       quests: this.progress?.quests || null,
       achievements: this.progress?.achievements || [],
       stats: this.progress?.stats || null,
@@ -5057,6 +5269,8 @@ export class Game {
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.fillStyle = '#7dffa6';
+    ctx.fillRect(toX(CUSTOMS.x) - 3, toY(CUSTOMS.z) - 3, 6, 6);
     if (this.shock) {
       ctx.fillStyle = this.shock.kind === 'crash' ? '#ff5d7a' : this.shock.kind === 'pump' ? '#ff4fa3' : '#3df0ff';
       ctx.beginPath();
@@ -5172,6 +5386,8 @@ export class Game {
     this.venueId = 'biana';
     this.ownedCars = new Set(['sedan']);
     this.ownedProps = new Set();
+    this.customs = emptyCustoms();
+    this.applyFleetLook();
     this.done = new Set();
     this.collected = new Set();
     this.wanted = 0;
