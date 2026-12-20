@@ -140,6 +140,7 @@ export function createUI(root) {
           <li>倒下会在橙子医院醒来。手机：左下摇杆移动，右半屏拖动环顾，右侧按钮开火、上车、交互。竖屏能玩，横屏看盘和开车更顺手</li>
           <li>链轮摩托停在路口。上车后按住 Shift 或「奔跑」会翘头，弯压太狠或撞墙会摔下来。市中心橙色标记按 E 接空投快递，限时骑到三个橙圈，奖励现金和大橙子币。下车时计时暂停。</li>
           <li>南边高速的绿标是归零高速。开车或骑摩托按 E 发车，跟着黄环来回一趟，和对手比名次。赢了有现金和大橙子币。手机上的检查点更大。</li>
+          <li>安全屋东南的绿标是链上改装车库。开车开进去或走近，按 E 或互动键，可以喷币圈涂装、点亮霓虹底盘灯，也能升级引擎、氮气和护板。买过的涂装和灯可以来回换。</li>
         </ul>
         <p class="fine">打开菜单时城市时间会暂停。游客进度留在本地。登录后，净值、声望和故事章节会同步到排行榜。每日三单按新加坡时间零点刷新，成就记在同一份存档里。</p>
         <button class="primary" id="btn-help-close" type="button">知道了</button>
@@ -759,6 +760,94 @@ export function createUI(root) {
       body.append(close);
       $('#modal').classList.add('on');
     },
+    openCustoms(model) {
+      const body = $('#modal-body');
+      body.innerHTML = '';
+      const h2 = document.createElement('h2');
+      h2.textContent = '链上改装车库';
+      const sub = document.createElement('p');
+      sub.className = 'fine';
+      sub.textContent = `现金 ${fmtUsd(model.usd)}。涂装和底盘灯买过就能换，性能最多两档。`;
+      body.append(h2, sub);
+      const addHead = (text) => {
+        const head = document.createElement('div');
+        head.className = 'coin-name';
+        head.style.marginTop = '10px';
+        head.textContent = text;
+        body.append(head);
+      };
+      addHead('车身涂装');
+      for (const item of model.paints) {
+        const wrap = document.createElement('div');
+        wrap.style.padding = '8px 0';
+        wrap.style.borderBottom = '1px solid rgba(255,255,255,0.08)';
+        const name = document.createElement('div');
+        name.className = 'coin-name';
+        name.textContent = item.on ? `${item.name} · 正在用` : item.owned ? `${item.name} · 已拥有` : `${item.name} · ${fmtUsd(item.price)}`;
+        const desc = document.createElement('div');
+        desc.className = 'fine';
+        desc.textContent = item.blurb;
+        const btn = document.createElement('button');
+        btn.className = 'tiny';
+        btn.type = 'button';
+        btn.textContent = item.on ? '已喷上' : item.owned || item.price <= 0 ? '换上' : '现金喷漆';
+        btn.disabled = item.on || (!item.owned && item.price > 0 && model.usd < item.price);
+        btn.onclick = () => api.onCustoms?.('paint', item.id);
+        wrap.append(name, desc, btn);
+        body.append(wrap);
+      }
+      addHead('霓虹底盘灯');
+      for (const item of model.glows) {
+        const wrap = document.createElement('div');
+        wrap.style.padding = '8px 0';
+        wrap.style.borderBottom = '1px solid rgba(255,255,255,0.08)';
+        const name = document.createElement('div');
+        name.className = 'coin-name';
+        name.textContent = item.on ? `${item.name} · 正在用` : item.owned ? `${item.name} · 已拥有` : `${item.name} · ${fmtUsd(item.price)}`;
+        const desc = document.createElement('div');
+        desc.className = 'fine';
+        desc.textContent = item.blurb;
+        const btn = document.createElement('button');
+        btn.className = 'tiny';
+        btn.type = 'button';
+        btn.textContent = item.on ? '已点亮' : item.owned || !item.id ? '换上' : '现金装灯';
+        btn.disabled = item.on || (!item.owned && item.price > 0 && model.usd < item.price);
+        btn.onclick = () => api.onCustoms?.('glow', item.id);
+        wrap.append(name, desc, btn);
+        body.append(wrap);
+      }
+      addHead('性能升级');
+      for (const item of model.upgrades) {
+        const wrap = document.createElement('div');
+        wrap.style.padding = '8px 0';
+        wrap.style.borderBottom = '1px solid rgba(255,255,255,0.08)';
+        const name = document.createElement('div');
+        name.className = 'coin-name';
+        name.textContent = `${item.name} · ${item.level}/2${item.next ? ` · 下一档 ${fmtUsd(item.next)}` : ' · 已顶满'}`;
+        const desc = document.createElement('div');
+        desc.className = 'fine';
+        desc.textContent = item.blurb;
+        wrap.append(name, desc);
+        if (item.next) {
+          const btn = document.createElement('button');
+          btn.className = 'tiny';
+          btn.type = 'button';
+          btn.textContent = '现金升级';
+          btn.disabled = model.usd < item.next;
+          btn.onclick = () => api.onCustoms?.('upgrade', item.id);
+          wrap.append(btn);
+        }
+        body.append(wrap);
+      }
+      const close = document.createElement('button');
+      close.className = 'ghost';
+      close.type = 'button';
+      close.textContent = '离开';
+      close.style.marginTop = '12px';
+      close.onclick = () => api.onCloseModal?.();
+      body.append(close);
+      $('#modal').classList.add('on');
+    },
     bindTouch(pad) {
       const touch = $('#touch');
       const show = () => {
@@ -1007,6 +1096,7 @@ export function createUI(root) {
     onAcceptMission: null,
     onAbandon: null,
     onBuy: null,
+    onCustoms: null,
     onCloseModal: null,
     onBoardClose: null,
     onJournal: null,
