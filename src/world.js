@@ -324,24 +324,33 @@ export function buildWorld(scene, assets, quality = 'high') {
   stripeMesh.instanceMatrix.needsUpdate = true;
   root.add(stripeMesh);
 
+  const waterLite = quality === 'high' ? 0 : quality === 'mid' ? 0.55 : 1;
   const waterMat = new THREE.ShaderMaterial({
     transparent: true,
     uniforms: {
       uTime: { value: 0 },
       uNight: { value: 0 },
+      uDusk: { value: 0 },
+      uLite: { value: waterLite },
       uSun: { value: new THREE.Vector3(0.4, 0.8, 0.2) },
       uHorizon: { value: new THREE.Color(0xf0c39a) },
     },
     vertexShader: `
       uniform float uTime;
+      uniform float uLite;
       varying vec3 vPos;
       varying vec3 vNormal;
       void main() {
         vec3 p = position;
-        float h = sin(p.x * 0.07 + uTime * 1.1) * 0.16 + sin(p.y * 0.05 - uTime * 0.8) * 0.1;
-        float dx = cos(p.x * 0.07 + uTime * 1.1) * 0.011;
-        float dy = cos(p.y * 0.05 - uTime * 0.8) * 0.005;
-        p.z += h;
+        float amp = mix(0.12, 0.04, uLite);
+        float h = sin(p.x * 0.09 + uTime * 1.15) * amp;
+        float dx = cos(p.x * 0.09 + uTime * 1.15) * 0.012;
+        float dy = 0.0;
+        if (uLite < 0.8) {
+          h += sin(p.y * 0.06 - uTime * 0.85) * amp * 0.6;
+          dy = cos(p.y * 0.06 - uTime * 0.85) * 0.006;
+        }
+        p.z += h + amp;
         vec4 w = modelMatrix * vec4(p, 1.0);
         vPos = w.xyz;
         vNormal = normalize(mat3(modelMatrix) * vec3(-dx, -dy, 1.0));
@@ -351,6 +360,8 @@ export function buildWorld(scene, assets, quality = 'high') {
     fragmentShader: `
       uniform float uTime;
       uniform float uNight;
+      uniform float uDusk;
+      uniform float uLite;
       uniform vec3 uSun;
       uniform vec3 uHorizon;
       varying vec3 vPos;
@@ -359,27 +370,47 @@ export function buildWorld(scene, assets, quality = 'high') {
         vec3 n = normalize(vNormal);
         vec3 viewDir = normalize(cameraPosition - vPos);
         float fres = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
-        float wave = sin(vPos.x * 0.09 + uTime) * sin(vPos.z * 0.07 - uTime * 0.8);
-        vec3 deep = mix(vec3(0.02, 0.18, 0.32), vec3(0.01, 0.05, 0.12), uNight);
-        vec3 shallow = mix(vec3(0.12, 0.74, 0.70), vec3(0.04, 0.16, 0.26), uNight);
-        vec3 col = mix(deep, shallow, wave * 0.5 + 0.5);
+        float wave = sin(vPos.x * 0.11 + uTime * 0.9) * 0.7;
+        if (uLite < 0.8) wave += sin(vPos.z * 0.08 - uTime * 0.7) * 0.45;
+        wave = clamp(wave, -1.0, 1.0);
+        vec3 dayDeep = vec3(0.01, 0.32, 0.58);
+        vec3 dayShallow = vec3(0.22, 0.86, 0.78);
+        vec3 nightDeep = vec3(0.01, 0.04, 0.10);
+        vec3 nightShallow = vec3(0.04, 0.12, 0.24);
+        vec3 deep = mix(dayDeep, nightDeep, uNight);
+        vec3 shallow = mix(dayShallow, nightShallow, uNight);
+        vec3 col = mix(deep, shallow, clamp(wave * 0.35 + 0.62, 0.0, 1.0));
+        col = mix(col, vec3(1.0, 0.46, 0.12), uDusk * 0.55);
         vec3 sunDir = normalize(uSun);
-        float spec = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), 90.0);
-        col += vec3(1.0, 0.95, 0.85) * spec * (0.55 - uNight * 0.4);
-        float foam = smoothstep(0.62, 0.95, wave);
-        col += vec3(0.85, 0.96, 0.95) * foam * 0.16 * (1.0 - uNight);
-        col = mix(col, uHorizon, fres * 0.2);
-        gl_FragColor = vec4(col, 0.9);
+        float spec = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), mix(64.0, 36.0, uLite));
+        col += vec3(1.0, 0.97, 0.86) * spec * (0.55 - uNight * 0.4);
+        col += vec3(1.0, 0.62, 0.18) * spec * uDusk * 1.15;
+        float east = step(-180.0, vPos.x);
+        float shore = (1.0 - smoothstep(348.0, 460.0, vPos.z)) * east;
+        float neon = shore * uNight * (1.0 - uDusk);
+        col = mix(col, vec3(0.96, 0.14, 0.46), neon * 0.82);
+        col += vec3(0.2, 0.85, 1.0) * neon * 0.22;
+        if (uLite < 0.8) {
+          float foam = smoothstep(0.55, 0.92, wave);
+          col += vec3(0.92, 0.98, 0.96) * foam * 0.16 * (1.0 - uNight);
+        }
+        col = mix(col, uHorizon, fres * mix(0.16, 0.08, uLite));
+        float edge = smoothstep(348.0, 372.0, vPos.z);
+        float alpha = mix(0.92, mix(0.22, 0.92, edge), east);
+        gl_FragColor = vec4(col, alpha);
       }
     `,
   });
-  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(900, 280, quality === 'high' ? 48 : 18, quality === 'high' ? 12 : 6), waterMat);
+  const oceanSeg = quality === 'high' ? [36, 12] : quality === 'mid' ? [14, 5] : [8, 3];
+  const harborSeg = quality === 'high' ? [16, 10] : quality === 'mid' ? [8, 6] : [6, 4];
+  const ocean = new THREE.Mesh(new THREE.PlaneGeometry(900, 240, oceanSeg[0], oceanSeg[1]), waterMat);
   ocean.rotation.x = -Math.PI / 2;
-  ocean.position.set(140, 0.02, 390);
+  ocean.position.set(140, 0.055, 470);
+  ocean.receiveShadow = false;
   root.add(ocean);
-  const harbor = new THREE.Mesh(new THREE.PlaneGeometry(400, 340, quality === 'high' ? 24 : 10, quality === 'high' ? 16 : 8), waterMat);
+  const harbor = new THREE.Mesh(new THREE.PlaneGeometry(370, 320, harborSeg[0], harborSeg[1]), waterMat);
   harbor.rotation.x = -Math.PI / 2;
-  harbor.position.set(-390, -0.04, 360);
+  harbor.position.set(-400, 0.055, 365);
   root.add(harbor);
 
   const pierMat = new THREE.MeshStandardMaterial({ color: 0x8d7358, roughness: 0.82, metalness: 0.04 });
@@ -598,6 +629,48 @@ export function buildWorld(scene, assets, quality = 'high') {
   placeInstances(assets.palm, palms);
   placeInstances(assets.palmTall, palmsTall);
   placeInstances(assets.parasol, parasols);
+
+  const beachCount = quality === 'high' ? 16 : quality === 'mid' ? 10 : 6;
+  const beachMat = trackGlow(new THREE.MeshStandardMaterial({
+    color: 0xffb15e,
+    emissive: 0xff7a2a,
+    roughness: 0.32,
+  }), 0.35, 2.2);
+  const beachLamps = new THREE.InstancedMesh(new THREE.SphereGeometry(0.42, 8, 6), beachMat, beachCount);
+  const beachPoles = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.05, 0.07, 1.45, 5),
+    new THREE.MeshStandardMaterial({ color: 0x6d5646, roughness: 0.84 }),
+    beachCount,
+  );
+  beachLamps.castShadow = false;
+  beachLamps.receiveShadow = false;
+  beachPoles.castShadow = false;
+  for (let i = 0; i < beachCount; i += 1) {
+    const x = -80 + (i * 540) / Math.max(1, beachCount - 1);
+    dummy.position.set(x, 0.74, 286);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    beachPoles.setMatrixAt(i, dummy.matrix);
+    dummy.position.set(x, 1.52, 286);
+    dummy.updateMatrix();
+    beachLamps.setMatrixAt(i, dummy.matrix);
+  }
+  beachPoles.instanceMatrix.needsUpdate = true;
+  beachLamps.instanceMatrix.needsUpdate = true;
+  root.add(beachPoles);
+  root.add(beachLamps);
+  const ribbon = new THREE.Mesh(
+    new THREE.BoxGeometry(540, 0.05, 1.35),
+    trackGlow(new THREE.MeshStandardMaterial({
+      color: 0xff8a1e,
+      emissive: 0xff5a14,
+      roughness: 0.4,
+    }), 0.45, 1.6),
+  );
+  ribbon.position.set(190, 0.04, 292);
+  ribbon.castShadow = false;
+  root.add(ribbon);
 
   const lampGeo = new THREE.SphereGeometry(0.22, 10, 8);
   const lampMat = trackGlow(new THREE.MeshStandardMaterial({
@@ -976,9 +1049,10 @@ export function buildWorld(scene, assets, quality = 'high') {
     waterMat,
     blocked,
     slide,
-    setAtmosphere({ night, sun, horizon }) {
+    setAtmosphere({ night, sun, horizon, dusk = 0 }) {
       applyNight(night);
       waterMat.uniforms.uNight.value = night;
+      waterMat.uniforms.uDusk.value = dusk;
       waterMat.uniforms.uSun.value.copy(sun);
       waterMat.uniforms.uHorizon.value.copy(horizon);
     },

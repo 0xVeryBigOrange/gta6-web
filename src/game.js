@@ -889,6 +889,7 @@ export class Game {
     this.makeVehicle('plane', -510, -390, Math.PI / 2, { personal: true });
     this.spawnDressing();
     this.spawnCustoms();
+    this.spawnContact();
   }
 
   spawnFleet() {
@@ -1237,6 +1238,7 @@ export class Game {
     this.updateTod(wall);
     const focus = this.focus();
     this.world.update(focus.x, focus.z, this.time);
+    this.updateContact();
     this.updateSparks(wall);
     this.updateHud(dt);
     if (this.mode === 'play') this.paintFareLine();
@@ -2165,6 +2167,62 @@ export class Game {
     }
   }
 
+  spawnContact() {
+    if (this.contact) return;
+    const geo = new THREE.CircleGeometry(1, this.quality === 'low' ? 8 : 12);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x120c14,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    this.contact = new THREE.InstancedMesh(geo, mat, 24);
+    this.contact.count = 0;
+    this.contact.frustumCulled = false;
+    this.contact.renderOrder = 1;
+    this.contact.castShadow = false;
+    this.contact.receiveShadow = false;
+    this.contactDummy = new THREE.Object3D();
+    this.scene.add(this.contact);
+  }
+
+  updateContact() {
+    if (!this.contact) return;
+    const cap = this.quality === 'low' ? 6 : this.quality === 'mid' ? 12 : 24;
+    const focus = this.focus();
+    const spots = [];
+    const push = (x, z, scale) => {
+      if (spots.length >= cap) return;
+      spots.push(x, z, scale);
+    };
+    if (this.vehicle) {
+      if (this.vehicle.kind !== 'plane' && this.vehicle.kind !== 'heli' && this.vehicle.y < 2.2) {
+        const bike = this.vehicle.kind === 'bike';
+        const glow = this.vehicle.underglow?.visible;
+        push(this.vehicle.x, this.vehicle.z, glow ? 0.62 : bike ? 0.72 : 1.15);
+      }
+    } else {
+      push(this.player.x, this.player.z, 0.48);
+    }
+    for (const ride of this.vehicles) {
+      if (spots.length >= cap) break;
+      if (ride === this.vehicle || !ride.mesh?.visible) continue;
+      if (ride.kind === 'plane' || ride.kind === 'heli' || ride.kind === 'boat') continue;
+      if (Math.hypot(ride.x - focus.x, ride.z - focus.z) > 34) continue;
+      push(ride.x, ride.z, ride.underglow?.visible ? 0.58 : ride.kind === 'bike' ? 0.62 : 1);
+    }
+    const dummy = this.contactDummy;
+    for (let i = 0; i < spots.length; i += 3) {
+      dummy.position.set(spots[i], 0.05, spots[i + 1]);
+      dummy.rotation.set(-Math.PI / 2, 0, 0);
+      dummy.scale.set(spots[i + 2], spots[i + 2], 1);
+      dummy.updateMatrix();
+      this.contact.setMatrixAt(i / 3, dummy.matrix);
+    }
+    this.contact.count = spots.length / 3;
+    this.contact.instanceMatrix.needsUpdate = true;
+  }
+
   syncRide(v, dt) {
     v.mesh.position.set(v.x, v.y, v.z);
     v.mesh.rotation.order = 'YXZ';
@@ -2267,8 +2325,10 @@ export class Game {
     this.sky.material.uniforms.uSun.value.set(Math.cos(az), Math.max(0.02, elev), Math.sin(az) * 0.55);
     this.scene.fog.color.copy(horizon);
     this.scene.fog.density = 0.00085 + night * 0.0015;
+    const duskAmt = clamp(1 - Math.abs(elev - 0.28) / 0.2, 0, 1);
     this.world?.setAtmosphere?.({
       night,
+      dusk: duskAmt,
       sun: this.sky.material.uniforms.uSun.value,
       horizon,
     });
