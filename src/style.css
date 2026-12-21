@@ -506,8 +506,8 @@ html.phone #wallet.open #wallet-body {
   width: min(188px, 52vw);
 }
 html.phone #rotate-hint {
-  top: auto;
-  bottom: calc(248px + var(--sab));
+  top: calc(118px + var(--sat));
+  bottom: auto;
   left: 50%;
   transform: translateX(-50%);
   max-width: calc(100vw - 24px - var(--sal) - var(--sar));
@@ -517,6 +517,20 @@ html.phone #rotate-hint button {
   padding: 6px 12px;
 }
 html.phone.portrait #rotate-hint.show { display: flex; }
+html.phone.portrait #prompt {
+  left: calc(8px + var(--sal));
+  right: calc(152px + var(--sar));
+  bottom: calc(278px + var(--sab));
+  transform: none;
+  max-width: none;
+  text-align: left;
+}
+html.phone.portrait #speedo {
+  bottom: calc(318px + var(--sab));
+}
+html.phone.portrait #vitals {
+  bottom: calc(278px + var(--sab));
+}
 html.phone #minimap-wrap,
 html.phone #minimap { width: 92px; height: 92px; }
 html.phone #minimap-wrap {
@@ -607,6 +621,10 @@ html.phone #modal .modal-card {
   max-height: calc(100dvh - 16px - var(--sat) - var(--sab));
   overflow: auto;
   padding: 14px 12px 12px;
+}
+body:has(.overlay.on) #obo-nav {
+  visibility: hidden;
+  pointer-events: none;
 }
 html.phone #modal button.tiny,
 html.phone #modal .ex-tabs button,
