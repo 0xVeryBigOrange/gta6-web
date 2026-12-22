@@ -28,6 +28,7 @@ export const QUEST_POOL = [
   { id: 'whale', name: '截下一次巨鲸清算', need: 1, reward: 1000, track: 'whale' },
   { id: 'tune', name: '在改装车库改一次车', need: 1, reward: 700, track: 'tune' },
   { id: 'glow', name: '点亮一次霓虹底盘灯', need: 1, reward: 650, track: 'glow' },
+  { id: 'salvage', name: '完成一次公海空投打捞', need: 1, reward: 1000, track: 'salvage' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -72,6 +73,7 @@ export const ACHIEVEMENTS = [
   { id: 'pin', name: '插针卖掉', desc: '在插针窗口里把大橙子币卖给交易所', stat: 'pins', need: 1, reward: 600 },
   { id: 'tune', name: '进过车间', desc: '在链上改装车库完成一次改装', stat: 'tunes', need: 1, reward: 500 },
   { id: 'glow', name: '底盘会发光', desc: '给车点亮一圈霓虹底盘灯', stat: 'glows', need: 1, reward: 450 },
+  { id: 'whale_sea', name: '公海鲸鱼', desc: '开离岸快艇打捞完一轮公海空投', stat: 'salvages', need: 1, reward: 900 },
 ];
 
 const TRACK_STAT = {
@@ -113,6 +115,7 @@ const TRACK_STAT = {
   pin: 'pins',
   tune: 'tunes',
   glow: 'glows',
+  salvage: 'salvages',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -160,6 +163,7 @@ export function emptyStats() {
     pins: 0,
     tunes: 0,
     glows: 0,
+    salvages: 0,
   };
 }
 
