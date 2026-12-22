@@ -67,6 +67,7 @@ import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from
 import { LIQ_HOME, pickLiqStart } from './liq.js';
 import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
 import { RUG_BUOY, RUG_DOCK, RUG_EDGE, pickRugStart } from './rug.js';
+import { BEACH_BOAT, BEACH_DOCK, SALVAGE, readSalvageBest } from './salvage.js';
 import {
   CUSTOMS,
   GLOWS,
@@ -158,6 +159,8 @@ export class Game {
     this.finishedJobs = new Set();
     this.race = null;
     this.raceBest = {};
+    this.salvageBest = 0;
+    this.salvage = null;
     this.turf = readTurf(null);
     this.shocks = readShocks(null);
     this.shock = null;
@@ -326,6 +329,14 @@ export class Game {
       startBell: () => this.debugStartBell(),
       startMeme: () => this.debugStartMeme(),
       beginMeme: () => this.beginMeme(),
+      beginSalvage: () => this.beginSalvage(),
+      salvageState: () => ({
+        on: !!this.salvage,
+        got: this.salvage?.got || 0,
+        left: this.salvage?.left || 0,
+        best: this.salvageBest || 0,
+        boat: this.offshoreBoat ? { x: this.offshoreBoat.x, z: this.offshoreBoat.z } : null,
+      }),
       memeState: () => ({
         on: !!this.meme,
         stop: this.meme?.stop || 0,
@@ -890,6 +901,7 @@ export class Game {
     this.spawnDressing();
     this.spawnCustoms();
     this.spawnContact();
+    this.spawnWake();
   }
 
   spawnFleet() {
@@ -901,6 +913,7 @@ export class Game {
     this.makeVehicle('race', -66, 48, 0, { personal: true });
     this.makeVehicle('flame', -78, 62, Math.PI, { personal: true });
     this.makeVehicle('boat', -400, 280, 0.4, { personal: true });
+    this.spawnOffshoreBoat();
     this.makeVehicle('police', 86, -36, Math.PI, { police: true });
     const lite = this.quality === 'low';
     const trafficN = lite ? 5 : 14;
@@ -1199,6 +1212,8 @@ export class Game {
       this.tickHeist(dt);
       this.tickMoto(dt);
       this.tickMeme(dt);
+      this.tickSalvage(dt);
+      this.updateWake(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
         this.histTimer = 0;
@@ -1809,6 +1824,7 @@ export class Game {
     if (this.war || this.raid) this.abortTurf('送到医院，地盘战中断');
     if (this.heist) this.failHeist('送到医院，抢劫失败');
     if (this.meme) this.failMeme('送到医院，喊单中断');
+    if (this.salvage) this.failSalvage('送到医院，打捞中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
     const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme');
@@ -1914,6 +1930,7 @@ export class Game {
     if (failed) this.failMission('被 SEC 约谈，任务失败');
     if (this.heist) this.failHeist('被 SEC 约谈，抢劫失败');
     if (this.meme) this.failMeme('被 SEC 约谈，喊单中断');
+    if (this.salvage) this.failSalvage('被 SEC 约谈，打捞中断');
     this.audio.fail();
     this.ui.toast(`约谈结束，罚款 ${fmtUsd(fine)}`);
   }
@@ -2407,6 +2424,11 @@ export class Game {
       if (motoDesk && !this.moto) bits.push('按 E 接空投快递 · 要骑链轮摩托');
       const memeDesk = ACTIVITIES.find((job) => job.kind === 'meme' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
       if (memeDesk && !this.meme) bits.push('按 E 接午夜喊单');
+      const salvageDesk = ACTIVITIES.find((job) => job.kind === 'salvage' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
+      if (salvageDesk && !this.salvage) {
+        const best = this.salvageBest ? ` · 最佳 ${formatRaceTime(this.salvageBest)}` : '';
+        bits.push(`${this.phoneLayout() ? '按互动接公海空投打捞' : '按 E 接公海空投打捞'}${best}`);
+      }
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
       const focus = this.focus();
@@ -2471,7 +2493,13 @@ export class Game {
     for (const v of this.vehicles) {
       if (v === this.vehicle || v.ai || v.liqRun || v.convoy || v.rugRun) continue;
       if (v.heistRun && this.heist?.phase !== 'run') continue;
-      const reach = v.kind === 'plane' || v.kind === 'heli' ? 9 : v.kind === 'boat' ? 7 : 4.8;
+      const reach = v.kind === 'plane' || v.kind === 'heli'
+        ? 9
+        : v.offshore
+          ? (this.phoneLayout() ? 16 : 13)
+          : v.kind === 'boat'
+            ? (this.phoneLayout() ? 11 : 8)
+            : 4.8;
       const d = Math.hypot(v.x - here.x, v.z - here.z);
       if (d < reach && d < bestD) {
         best = v;
@@ -2497,6 +2525,7 @@ export class Game {
     if (this.tryShock()) return;
     if (this.tryActivity()) return;
     if (this.tryCustoms()) return;
+    if (this.trySalvage()) return;
     if (this.tryTurf()) return;
     if (!this.mission && this.guideStep < GUIDE.length && GUIDE[this.guideStep].until === 'interact') {
       this.guideStep += 1;
@@ -2566,7 +2595,7 @@ export class Game {
         || (this.mission?.id === 'harbor' && car.kind === 'heli')
         || (this.mission?.id === 'story-hack' && (car.kind === 'heli' || car.kind === 'plane'))
         || (this.mission?.id === 'story-end' && (car.kind === 'heli' || car.kind === 'plane'));
-      if (!waived) this.addWanted(1, `征用${car.def.name}`);
+      if (!waived && !car.offshore) this.addWanted(1, `征用${car.def.name}`);
       car.hotwired = true;
     }
     if (car.traffic) {
@@ -2589,6 +2618,11 @@ export class Game {
     if (this.world.blocked(x, z, 0.4, 'walk')) {
       x = car.x - Math.sin(side) * 2.4;
       z = car.z - Math.cos(side) * 2.4;
+    }
+    if (car.kind === 'boat' && (inWater(x, z) || this.world.blocked(x, z, 0.4, 'walk'))) {
+      const land = this.boatLanding(car);
+      x = land.x;
+      z = land.z;
     }
     this.scene.add(this.actor.model);
     this.actor.model.scale.setScalar(1);
@@ -3168,6 +3202,8 @@ export class Game {
     this.storyChapter = data.storyChapter || 0;
     this.daily = data.daily || null;
     this.raceBest = readRaceBests(data.raceBest);
+    this.salvageBest = readSalvageBest(data.salvageBest);
+    this.endSalvage('quiet');
     this.turf = readTurf(data.turf);
     this.shocks = readShocks(data.shocks);
     this.customs = readCustoms(data.customs);
@@ -3220,6 +3256,7 @@ export class Game {
       storyChapter: this.storyChapter,
       daily: this.daily,
       raceBest: this.raceBest || {},
+      salvageBest: this.salvageBest || 0,
       turf: {
         owned: [...(this.turf?.owned || [])],
         taken: this.turf?.taken || 0,
@@ -3347,11 +3384,12 @@ export class Game {
       const heistMark = job.kind === 'heist';
       const motoMark = job.kind === 'moto';
       const memeMark = job.kind === 'meme';
+      const salvageMark = job.kind === 'salvage';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -5117,6 +5155,10 @@ export class Game {
         this.beginMeme();
         return true;
       }
+      if (job.kind === 'salvage') {
+        this.beginSalvage();
+        return true;
+      }
       if (job.kind === 'photo') {
         if (this.time < this.photoUse) {
           this.ui.toast('这张还在洗');
@@ -5457,6 +5499,8 @@ export class Game {
     this.finishedJobs = new Set();
     this.race = null;
     this.raceBest = {};
+    this.salvageBest = 0;
+    this.endSalvage('quiet');
     this.turf = readTurf(null);
     this.shocks = readShocks(null);
     this.endShock('quiet');
@@ -7829,5 +7873,228 @@ export class Game {
     } else if (why === 'caught') {
       this.seedClock = this.time + (this.quality === 'low' ? 20 : 26);
     }
+  }
+
+  spawnOffshoreBoat() {
+    if (this.offshoreBoat || !this.templates?.boat) return;
+    const boat = this.makeVehicle('boat', BEACH_BOAT.x, BEACH_BOAT.z, BEACH_BOAT.yaw, { personal: true });
+    if (!boat) return;
+    boat.offshore = true;
+    boat.hotwired = true;
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(1.7, 0.08, 4.2),
+      new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff4f16, emissiveIntensity: 0.55, roughness: 0.4 }),
+    );
+    stripe.position.set(0, 0.72, 0.2);
+    boat.mesh.add(stripe);
+    this.offshoreBoat = boat;
+  }
+
+  spawnWake() {
+    if (this.wake) return;
+    const cap = this.quality === 'low' ? 4 : this.quality === 'mid' ? 8 : 12;
+    const geo = new THREE.CircleGeometry(1, this.quality === 'low' ? 6 : 10);
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xd7f4ff,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    });
+    this.wake = new THREE.InstancedMesh(geo, mat, cap);
+    this.wake.count = 0;
+    this.wake.frustumCulled = false;
+    this.wake.renderOrder = 2;
+    this.wakeDummy = new THREE.Object3D();
+    this.wakeTrail = [];
+    this.scene.add(this.wake);
+  }
+
+  updateWake() {
+    if (!this.wake) return;
+    const cap = this.quality === 'low' ? 4 : this.quality === 'mid' ? 8 : 12;
+    const boat = this.vehicle?.kind === 'boat' ? this.vehicle : null;
+    if (boat && Math.abs(boat.speed) > 3 && inWater(boat.x, boat.z)) {
+      const back = 3.4;
+      this.wakeTrail.unshift({
+        x: boat.x - Math.sin(boat.yaw) * back,
+        z: boat.z - Math.cos(boat.yaw) * back,
+        life: 1,
+      });
+    }
+    const fade = this.quality === 'low' ? 1.6 : 1.15;
+    this.wakeTrail = this.wakeTrail
+      .map((bit) => ({ ...bit, life: bit.life - 0.045 * fade }))
+      .filter((bit) => bit.life > 0)
+      .slice(0, cap);
+    this.wakeTrail.forEach((bit, i) => {
+      const s = 0.7 + (1 - bit.life) * 1.6;
+      this.wakeDummy.position.set(bit.x, 0.12, bit.z);
+      this.wakeDummy.rotation.set(-Math.PI / 2, 0, 0);
+      this.wakeDummy.scale.set(s, s * 0.55, 1);
+      this.wakeDummy.updateMatrix();
+      this.wake.setMatrixAt(i, this.wakeDummy.matrix);
+    });
+    this.wake.count = this.wakeTrail.length;
+    this.wake.instanceMatrix.needsUpdate = true;
+  }
+
+  boatLanding(car) {
+    const docks = [
+      { x: BEACH_DOCK.x, z: BEACH_DOCK.z },
+      { x: SPOTS.marina.x, z: SPOTS.marina.z },
+      { x: -400, z: 262 },
+      { x: car.x, z: Math.min(car.z, 340) },
+    ];
+    let best = docks[0];
+    let bestD = Infinity;
+    for (const dock of docks) {
+      if (inWater(dock.x, dock.z) || this.world.blocked(dock.x, dock.z, 0.4, 'walk')) continue;
+      const d = Math.hypot(dock.x - car.x, dock.z - car.z);
+      if (d < bestD) {
+        best = dock;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  trySalvage() {
+    if (this.salvage) return false;
+    const here = this.focus();
+    const reach = this.phoneLayout() ? BEACH_DOCK.rPhone : BEACH_DOCK.r;
+    if (dist2(here.x, here.z, BEACH_DOCK.x, BEACH_DOCK.z) > reach * reach) return false;
+    this.beginSalvage();
+    return true;
+  }
+
+  beginSalvage() {
+    if (this.salvage) {
+      this.ui.toast('这一轮打捞还没结束');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完');
+      return false;
+    }
+    this.spawnOffshoreBoat();
+    if (!this.offshoreBoat) {
+      this.ui.toast('快艇还没靠岸，稍后再来');
+      return false;
+    }
+    const phone = this.phoneLayout();
+    this.clearSalvageBuoys();
+    this.salvageBuoys = SALVAGE.spots.map((spot) => this.makeSalvageBuoy(spot));
+    this.salvage = {
+      got: 0,
+      left: phone ? SALVAGE.lifePhone : SALVAGE.life,
+      started: this.time,
+    };
+    this.objectiveSig = '';
+    this.audio.success();
+    this.ui.toast('公海空投开始。上离岸快艇，按顺序打捞浮标');
+    return true;
+  }
+
+  makeSalvageBuoy(spot) {
+    const group = new THREE.Group();
+    const crate = new THREE.Mesh(
+      new THREE.BoxGeometry(1.5, 1.1, 1.5),
+      new THREE.MeshStandardMaterial({ color: 0x1c2834, emissive: 0xff8a1e, emissiveIntensity: 0.7, roughness: 0.45 }),
+    );
+    crate.position.y = 0.7;
+    const beacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.1, 3.4, this.quality === 'low' ? 5 : 8),
+      new THREE.MeshBasicMaterial({ color: 0x3df0ff }),
+    );
+    beacon.position.y = 2.3;
+    group.add(crate);
+    if (this.quality !== 'low') group.add(beacon);
+    else {
+      const lamp = new THREE.Mesh(
+        new THREE.SphereGeometry(0.28, 6, 5),
+        new THREE.MeshBasicMaterial({ color: 0x3df0ff }),
+      );
+      lamp.position.y = 1.5;
+      group.add(lamp);
+    }
+    group.position.set(spot.x, 0.15, spot.z);
+    this.scene.add(group);
+    return group;
+  }
+
+  clearSalvageBuoys() {
+    for (const buoy of this.salvageBuoys || []) {
+      buoy.traverse((obj) => {
+        obj.geometry?.dispose?.();
+        obj.material?.dispose?.();
+      });
+      buoy.removeFromParent();
+    }
+    this.salvageBuoys = [];
+  }
+
+  tickSalvage(dt) {
+    if (!this.salvage) return;
+    const run = this.salvage;
+    run.left -= dt;
+    for (const buoy of this.salvageBuoys || []) {
+      if (!buoy.visible) continue;
+      buoy.position.y = 0.12 + Math.sin(this.time * 2.1 + buoy.position.x) * 0.1;
+    }
+    if (run.left <= 0) {
+      this.failSalvage('超时了，这一轮打捞不算');
+      return;
+    }
+    const phone = this.phoneLayout();
+    const reach = phone || this.quality === 'low' ? SALVAGE.reachPhone : SALVAGE.reach;
+    const spot = SALVAGE.spots[run.got];
+    const here = this.focus();
+    if (spot && this.vehicle?.kind === 'boat' && Math.hypot(here.x - spot.x, here.z - spot.z) <= reach) {
+      const buoy = this.salvageBuoys?.[run.got];
+      if (buoy) buoy.visible = false;
+      run.got += 1;
+      this.audio.success();
+      if (run.got >= SALVAGE.spots.length) {
+        this.finishSalvage();
+        return;
+      }
+      this.ui.toast(`打捞 ${run.got}/${SALVAGE.spots.length}`);
+    }
+    const next = SALVAGE.spots[run.got];
+    const secs = Math.max(1, Math.ceil(run.left));
+    if (next) this.showMarker({ x: next.x, z: next.z, name: next.name }, `公海打捞 ${run.got}/${SALVAGE.spots.length} · ${secs}s`);
+  }
+
+  finishSalvage() {
+    const used = Math.max(1, this.time - (this.salvage?.started || this.time));
+    const prev = this.salvageBest || 0;
+    const record = !prev || used < prev;
+    if (record) this.salvageBest = Math.round(used * 10) / 10;
+    this.usd += SALVAGE.usd;
+    this.bal.ORNG = (this.bal.ORNG || 0) + SALVAGE.orng;
+    this.rep += 16;
+    this.walletSig = '';
+    this.audio.success();
+    const best = this.salvageBest ? ` · 最佳 ${formatRaceTime(this.salvageBest)}` : '';
+    this.ui.toast(`打捞完成，+USDT ${fmtUsd(SALVAGE.usd)}，ORNG +${SALVAGE.orng}${record ? ' · 新纪录' : ''}${best}`);
+    this.noteTrack('salvage', 1);
+    this.endSalvage('done');
+  }
+
+  failSalvage(msg) {
+    if (!this.salvage) return;
+    this.ui.toast(msg);
+    this.audio.fail();
+    this.endSalvage('fail');
+  }
+
+  endSalvage() {
+    this.salvage = null;
+    this.clearSalvageBuoys();
+    this.objectiveSig = '';
   }
 }

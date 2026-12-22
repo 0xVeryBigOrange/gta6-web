@@ -74,6 +74,7 @@ export const ACTIVITIES = [
   { id: 'heist-cold', kind: 'heist', name: '冷柜金库', x: 28, z: -112, r: 6, rPhone: 9 },
   { id: 'moto-drop', kind: 'moto', name: '空投快递', x: 58, z: 58, r: 7, rPhone: 11 },
   { id: 'meme-shout', kind: 'meme', name: '午夜喊单', x: 116, z: 48, r: 7, rPhone: 11 },
+  { id: 'salvage-dock', kind: 'salvage', name: '公海空投打捞', x: 280, z: 338, r: 9, rPhone: 13 },
 ];
 
 const DAILY = [
