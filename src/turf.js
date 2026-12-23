@@ -135,7 +135,20 @@ export function readTurf(raw) {
     owned,
     taken: Number.isFinite(taken) && taken > 0 ? Math.min(99, Math.round(taken)) : 0,
     defended: Number.isFinite(defended) && defended > 0 ? Math.min(99, Math.round(defended)) : 0,
+    boost: readTurfTimers(raw?.boost),
+    weak: readTurfTimers(raw?.weak),
   };
+}
+
+function readTurfTimers(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [id, value] of Object.entries(raw)) {
+    if (!KNOWN.has(id)) continue;
+    const n = Number(value);
+    if (Number.isFinite(n) && n > 0) out[id] = Math.min(240, n);
+  }
+  return out;
 }
 
 export function flagHere(x, z, reach = 7.2) {
@@ -189,10 +202,43 @@ export function wavePoints(turf, count) {
   return points;
 }
 
-export function incomePerMin(owned) {
+export function incomePerMin(owned, boost = {}, weak = {}) {
   let sum = 0;
   for (const turf of TURFS) {
-    if (owned.has(turf.id)) sum += turf.income;
+    if (!owned.has(turf.id)) continue;
+    let pay = turf.income;
+    if ((boost[turf.id] || 0) > 0) pay *= 2;
+    else if ((weak[turf.id] || 0) > 0) pay *= 0.5;
+    sum += pay;
   }
-  return sum;
+  return Math.round(sum);
+}
+
+export function raidWarnTime(phone) {
+  return phone ? 82 : 58;
+}
+
+export function raidFightTime(phone) {
+  return phone ? 108 : 78;
+}
+
+export function raidArriveSlack(phone) {
+  return phone ? 18 : 8;
+}
+
+export function raidCoreReach(phone) {
+  return phone ? 16 : 10;
+}
+
+export function raidHoldNeed(phone) {
+  return phone ? 8 : 12;
+}
+
+export function raidWaves(phone) {
+  return phone ? 1 : 2;
+}
+
+export function raidWaveSize(phone, index) {
+  if (phone) return 3;
+  return index === 0 ? 4 : 3;
 }
