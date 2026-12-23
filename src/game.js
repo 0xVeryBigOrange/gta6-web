@@ -55,6 +55,13 @@ import {
   holdWaves,
   incomePerMin,
   outsideTurf,
+  raidArriveSlack,
+  raidCoreReach,
+  raidFightTime,
+  raidHoldNeed,
+  raidWarnTime,
+  raidWaveSize,
+  raidWaves,
   readTurf,
   turfById,
   wavePoints,
@@ -349,6 +356,7 @@ export class Game {
       startWar: (id) => this.beginWar(id || 'west'),
       startLeek: () => this.debugStartLeek(),
       forceRaid: () => this.beginRaid(true),
+      arriveRaid: () => this.debugArriveRaid(),
       killGang: () => {
         for (const npc of this.gang || []) {
           if (npc.alive) this.damageNpc(npc, 999);
@@ -358,8 +366,15 @@ export class Game {
         owned: [...this.turf.owned],
         war: this.war?.id || '',
         raid: this.raid?.id || '',
+        phase: this.raid?.phase || '',
+        left: this.raid?.left || 0,
+        hold: this.raid?.hold || 0,
+        wave: this.raid?.wave || 0,
         alive: this.gangAlive(),
-        income: incomePerMin(this.turf.owned),
+        boost: { ...(this.turf.boost || {}) },
+        weak: { ...(this.turf.weak || {}) },
+        defended: this.turf.defended || 0,
+        income: this.turfIncomeNow(),
       }),
       renderFrame: () => this.renderFrame(),
       spawnFare: () => this.debugSpawnFare(),
@@ -1821,7 +1836,8 @@ export class Game {
     this.ammo.rifle.mag = WEAPONS.rifle.mag;
     if (this.vehicle) this.exitVehicle();
     if (this.fare || this.hail) this.clearFare('送到医院，这一单黄了');
-    if (this.war || this.raid) this.abortTurf('送到医院，地盘战中断');
+    if (this.raid?.phase === 'fight') this.endRaid(false);
+    else if (this.war) this.abortTurf('送到医院，地盘战中断');
     if (this.heist) this.failHeist('送到医院，抢劫失败');
     if (this.meme) this.failMeme('送到医院，喊单中断');
     if (this.salvage) this.failSalvage('送到医院，打捞中断');
@@ -1965,7 +1981,7 @@ export class Game {
       return;
     }
     if (!mission) {
-      if (this.war || this.raid) return;
+      if (this.war || this.raidFight()) return;
       this.beacon.visible = false;
       if (this.objectiveSig !== 'idle') {
         this.objectiveSig = 'idle';
@@ -2955,7 +2971,7 @@ export class Game {
       this.ui.toast('先完成或放弃当前任务');
       return;
     }
-    if (this.war || this.raid) {
+    if (this.war || this.raidFight()) {
       this.ui.toast('先把地盘战打完');
       return;
     }
@@ -3261,6 +3277,8 @@ export class Game {
         owned: [...(this.turf?.owned || [])],
         taken: this.turf?.taken || 0,
         defended: this.turf?.defended || 0,
+        boost: { ...(this.turf?.boost || {}) },
+        weak: { ...(this.turf?.weak || {}) },
       },
       shocks: {
         claimed: this.shocks?.claimed || 0,
@@ -3579,7 +3597,7 @@ export class Game {
       return true;
     }
     if (this.ownsTurf(turf.id)) {
-      this.ui.toast(`${turf.name}挂着橙焰帮的旗。地盘每分钟约 $${incomePerMin(this.turf.owned)}`);
+      this.ui.toast(`${turf.name}挂着橙焰帮的旗。地盘每分钟约 $${this.turfIncomeNow()}`);
       return true;
     }
     this.beginWar(turf.id);
@@ -3708,14 +3726,82 @@ export class Game {
     if (turf.hold) this.leekCool = this.time + 25;
     this.audio.success();
     const orngBit = turf.orng ? `，+${turf.orng} ORNG` : '';
-    this.ui.toast(`${turf.name}插上橙焰旗，+${fmtUsd(turf.prize)}${orngBit}，每分钟约 $${incomePerMin(this.turf.owned)}`);
+    this.ui.toast(`${turf.name}插上橙焰旗，+${fmtUsd(turf.prize)}${orngBit}，每分钟约 $${this.turfIncomeNow()}`);
     this.noteTrack('turf', 1, { turfHeld: this.heldCount() });
     if (turf.hold) this.noteTrack('occupy', 1, { turfHeld: this.heldCount() });
   }
 
+  raidFight() {
+    return this.raid?.phase === 'fight';
+  }
+
+  raidBusy() {
+    return !!(this.mission || this.race || this.salvage || this.heist || this.rug || this.liq || this.seed || this.moto || this.meme || this.fare || this.taxi || this.war);
+  }
+
+  turfIncomeNow() {
+    return incomePerMin(this.turf?.owned || new Set(), this.turf?.boost || {}, this.turf?.weak || {});
+  }
+
+  tickTurfBuffs(dt) {
+    if (!this.turf) return;
+    if (!this.turf.boost) this.turf.boost = {};
+    if (!this.turf.weak) this.turf.weak = {};
+    for (const bag of [this.turf.boost, this.turf.weak]) {
+      for (const id of Object.keys(bag)) {
+        bag[id] -= dt;
+        if (bag[id] <= 0) delete bag[id];
+      }
+    }
+  }
+
+  turfJournalLine() {
+    const held = this.heldCount();
+    const pay = this.turfIncomeNow();
+    if (this.raid) {
+      const turf = turfById(this.raid.id);
+      const left = Math.max(1, Math.ceil(this.raid.left || 0));
+      const name = turf?.name || '地盘';
+      if (this.raid.phase === 'warn') return `踢馆预警 · ${name} · ${left}s 内赶到 · 每分钟约 $${pay}`;
+      return `保卫战 · ${name} · 还剩 ${left}s · 每分钟约 $${pay}`;
+    }
+    return `橙焰帮 · 占 ${held}/${TURFS.length} · 每分钟约 $${pay}`;
+  }
+
+  turfJournalDesc(turf, owned, gang) {
+    if (!owned) return `${gang.name}占据 · 奖 ${fmtUsd(turf.prize)}`;
+    if (this.raid?.id === turf.id) {
+      const left = Math.max(1, Math.ceil(this.raid.left || 0));
+      return this.raid.phase === 'warn' ? `踢馆预警 · ${left}s 内赶到据点` : `保卫战进行中 · 还剩 ${left}s`;
+    }
+    const boost = Math.ceil(this.turf.boost?.[turf.id] || 0);
+    const weak = Math.ceil(this.turf.weak?.[turf.id] || 0);
+    if (boost > 0) return `${gang.name} · 士气高涨 · 抽成翻倍 · ${boost}s`;
+    if (weak > 0) return `${gang.name} · 暂时降效 · 抽成减半 · ${weak}s`;
+    return `${gang.name} · 每分钟 $${turf.income}`;
+  }
+
+  turfJournalMeta(turf, owned) {
+    if (this.raid?.id === turf.id) return this.raid.phase === 'warn' ? '踢馆' : '保卫';
+    if ((this.turf.boost?.[turf.id] || 0) > 0) return '士气';
+    if ((this.turf.weak?.[turf.id] || 0) > 0) return '降效';
+    return owned ? '已占领' : '敌对';
+  }
+
+  debugArriveRaid() {
+    const turf = this.raid ? turfById(this.raid.id) : null;
+    if (!turf) return false;
+    this.teleport(turf.flag.x, turf.flag.z + 2, 0);
+    return true;
+  }
+
   beginRaid(force = false) {
-    if (this.war || this.raid || this.mission || this.race || this.guideStep < GUIDE.length) {
+    if (this.war || this.raid || this.guideStep < GUIDE.length) {
       this.raidClock = 40;
+      return;
+    }
+    if (!force && this.raidBusy()) {
+      this.raidClock = 28;
       return;
     }
     const pool = TURFS.filter((turf) => !turf.home && this.ownsTurf(turf.id));
@@ -3724,12 +3810,66 @@ export class Game {
       return;
     }
     const turf = pool[Math.floor(this.rng() * pool.length)];
-    if (this.fare || this.hail) this.clearFare('地盘被打了，这一单黄了');
-    this.spawnWave(turf);
-    this.raid = { id: turf.id, left: 90 };
+    const phone = this.phoneLayout();
+    this.raid = {
+      id: turf.id,
+      phase: 'warn',
+      left: raidWarnTime(phone),
+      wave: 0,
+      waves: raidWaves(phone),
+      hold: 0,
+      need: raidHoldNeed(phone),
+      gap: 0,
+    };
     this.objectiveSig = '';
-    this.ui.toast(`${gangOf(turf.gang).name}打回来了。守住${turf.name}`);
+    this.ui.toast(`${gangOf(turf.gang).name}要来踢${turf.name}。${Math.ceil(this.raid.left)}秒内赶到`);
     this.audio.resume();
+  }
+
+  startRaidFight(turf) {
+    if (!this.raid || this.raid.phase === 'fight') return;
+    const phone = this.phoneLayout();
+    this.raid.phase = 'fight';
+    this.raid.left = raidFightTime(phone);
+    this.raid.wave = 0;
+    this.raid.waves = raidWaves(phone);
+    this.raid.hold = 0;
+    this.raid.need = raidHoldNeed(phone);
+    this.raid.gap = 0;
+    this.spawnRaidWave(turf, 0);
+    this.invuln = Math.max(this.invuln, 1.1);
+    this.objectiveSig = '';
+    this.audio.resume();
+    this.ui.toast(`${gangOf(turf.gang).name}踢馆了。清掉来人，或在据点核心站住`);
+  }
+
+  spawnRaidWave(turf, index) {
+    this.ensureGang();
+    const phone = this.phoneLayout();
+    const count = raidWaveSize(phone, index);
+    const points = wavePoints(turf, count);
+    const hex = gangOf(turf.gang).hex;
+    this.gang.forEach((npc, i) => {
+      if (i >= count) {
+        npc.alive = false;
+        npc.active = false;
+        npc.slow = false;
+        npc.actor.model.visible = false;
+        return;
+      }
+      npc.slow = phone;
+      this.placeGang(npc, points[i].x, points[i].z, hex, turf);
+      if (phone) npc.hp = 40;
+    });
+  }
+
+  ramRaidGang() {
+    if (!this.vehicle || Math.abs(this.vehicle.speed) < 7) return;
+    const here = this.focus();
+    for (const npc of this.gang || []) {
+      if (!npc.alive) continue;
+      if (Math.hypot(npc.x - here.x, npc.z - here.z) < 3.4) this.damageNpc(npc, 80);
+    }
   }
 
   endRaid(won) {
@@ -3739,22 +3879,27 @@ export class Game {
     this.objectiveSig = '';
     this.raidClock = 120;
     if (!turf) return;
+    if (!this.turf.boost) this.turf.boost = {};
+    if (!this.turf.weak) this.turf.weak = {};
     if (won) {
       this.turf.defended += 1;
-      this.usd += 700;
-      this.rep += 16;
+      this.usd += 1600;
+      this.bal.ORNG += 420;
+      this.rep += 22;
+      this.turf.boost[turf.id] = 90;
+      delete this.turf.weak[turf.id];
       this.walletSig = '';
       this.audio.success();
-      this.ui.toast(`守住了${turf.name}，+$700`);
+      this.ui.toast(`守住了${turf.name}，+${fmtUsd(1600)}，+420 ORNG，士气高涨`);
       this.noteTrack('defend', 1, { turfHeld: this.heldCount() });
+      this.save();
       return;
     }
-    this.turf.owned.delete(turf.id);
-    if (turf.hold) this.leekCool = this.time + 18;
-    this.refreshFlags();
+    this.turf.weak[turf.id] = 75;
+    delete this.turf.boost[turf.id];
     this.audio.fail();
-    this.ui.toast(`${gangOf(turf.gang).name}夺回了${turf.name}`);
-    this.noteTrack(null, 0, { turfHeld: this.heldCount() });
+    this.ui.toast(`${turf.name}暂时降效，地盘还在`);
+    this.save();
   }
 
   updateTurf(dt) {
@@ -3762,6 +3907,7 @@ export class Game {
     for (const flag of this.flags || []) {
       flag.group.rotation.y = Math.sin(this.time * 0.8 + flag.turf.x) * 0.18;
     }
+    this.tickTurfBuffs(dt);
     this.tickTurfIncome(dt);
     if (this.war) {
       this.tickWar(dt);
@@ -3771,7 +3917,7 @@ export class Game {
       this.tickRaid(dt);
       return;
     }
-    if (this.mission || this.race || this.guideStep < GUIDE.length || this.player.hp <= 0) return;
+    if (this.raidBusy() || this.guideStep < GUIDE.length || this.player.hp <= 0) return;
     this.maybeLeek();
     if (this.war) return;
     this.raidClock -= dt;
@@ -3784,7 +3930,7 @@ export class Game {
     if (this.turfPay < 40) return;
     const minutes = this.turfPay / 60;
     this.turfPay = 0;
-    const pay = Math.round(incomePerMin(this.turf.owned) * minutes * (this.shock?.kind === 'bull' ? 2 : 1));
+    const pay = Math.round(this.turfIncomeNow() * minutes * (this.shock?.kind === 'bull' ? 2 : 1));
     if (pay <= 0) return;
     this.usd += pay;
     this.walletSig = '';
@@ -3872,10 +4018,44 @@ export class Game {
       return;
     }
     if (this.player.hp <= 0) return;
+    const phone = this.phoneLayout();
+    const here = this.focus();
+    if (this.raid.phase !== 'fight') {
+      if (this.raidBusy()) return;
+      this.raid.left -= dt;
+      if (outsideTurf(turf, here.x, here.z) <= raidArriveSlack(phone)) {
+        this.startRaidFight(turf);
+        return;
+      }
+      if (this.raid.left <= 0) {
+        this.endRaid(false);
+        return;
+      }
+      const remain = Math.max(1, Math.ceil(this.raid.left));
+      this.showMarker(turf.flag, phone ? `踢馆 · ${turf.name} · ${remain}s 赶到` : `踢馆预警 · ${turf.name} · ${remain}s 内赶到`);
+      return;
+    }
+    this.ramRaidGang();
     this.raid.left -= dt;
+    const core = Math.hypot(here.x - turf.flag.x, here.z - turf.flag.z) <= raidCoreReach(phone);
+    if (core) this.raid.hold = (this.raid.hold || 0) + dt;
     if (this.gangAlive() <= 0) {
-      this.raid.hold = (this.raid.hold || 0) + dt;
-      if (this.raid.hold > 0.65) this.endRaid(true);
+      if (this.raid.wave < this.raid.waves - 1) {
+        this.raid.gap = (this.raid.gap || 0) + dt;
+        this.showMarker(turf.flag, `保卫战 · ${turf.name} · 下一波要来了`);
+        if (this.raid.gap > 1.1) {
+          this.raid.wave += 1;
+          this.raid.gap = 0;
+          this.spawnRaidWave(turf, this.raid.wave);
+        }
+        return;
+      }
+      this.raid.clear = (this.raid.clear || 0) + dt;
+      if (this.raid.clear > 0.65) this.endRaid(true);
+      return;
+    }
+    if ((this.raid.hold || 0) >= this.raid.need) {
+      this.endRaid(true);
       return;
     }
     if (this.raid.left <= 0) {
@@ -3883,7 +4063,13 @@ export class Game {
       return;
     }
     const remain = Math.max(1, Math.ceil(this.raid.left));
-    this.showMarker(turf.flag, `反攻 · ${turf.name} · 还剩 ${this.gangAlive()} 人 · ${remain}s`);
+    const holdLeft = Math.max(0, Math.ceil(this.raid.need - (this.raid.hold || 0)));
+    this.showMarker(
+      turf.flag,
+      phone
+        ? `护盘 · ${turf.name} · ${this.gangAlive()} 人 · 守 ${holdLeft}s · ${remain}s`
+        : `保卫战 · ${turf.name} · 第 ${this.raid.wave + 1}/${this.raid.waves} 波 · 还剩 ${this.gangAlive()} 人 · 守核心 ${holdLeft}s · ${remain}s`,
+    );
   }
 
   level() {
@@ -3963,14 +4149,14 @@ export class Game {
       items,
       achievements,
       unlocked: achievements.filter((item) => item.done).length,
-      turfLine: `橙焰帮 · 占 ${this.heldCount()}/${TURFS.length} · 每分钟约 $${incomePerMin(this.turf.owned)}`,
+      turfLine: this.turfJournalLine(),
       turfs: TURFS.map((turf) => {
         const owned = this.ownsTurf(turf.id);
         const gang = gangOf(owned ? 'flame' : turf.gang);
         return {
           name: turf.name,
-          desc: owned ? `${gang.name} · 每分钟 $${turf.income}` : `${gang.name}占据 · 奖 ${fmtUsd(turf.prize)}`,
-          meta: owned ? '已占领' : '敌对',
+          desc: this.turfJournalDesc(turf, owned, gang),
+          meta: this.turfJournalMeta(turf, owned),
           done: owned,
           color: gang.color,
           x: turf.x,
@@ -4279,7 +4465,7 @@ export class Game {
       else if (this.shock) this.presentShock();
       return;
     }
-    if (this.guideStep < GUIDE.length || this.mission || this.race || this.war || this.raid) return;
+    if (this.guideStep < GUIDE.length || this.mission || this.race || this.war || this.raidFight()) return;
     this.shockClock -= dt;
     if (this.shockClock > 0) return;
     this.shockClock = 78 + this.rng() * 40;
@@ -4689,7 +4875,7 @@ export class Game {
       this.ui.toast('这场还没完');
       return;
     }
-    if (this.war || this.raid) {
+    if (this.war || this.raidFight()) {
       this.ui.toast('先把地盘战打完');
       return;
     }
@@ -6548,7 +6734,7 @@ export class Game {
   }
 
   tickFares(dt) {
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       if (this.fare || this.hail) this.clearFare('这一单先放一放');
       return;
     }
@@ -6740,7 +6926,7 @@ export class Game {
       this.ui.toast('先把种子押运做完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -6960,7 +7146,7 @@ export class Game {
       this.ui.toast('这一轮喊单还没喊完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.moto) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7042,7 +7228,7 @@ export class Game {
       this.ui.toast('这一单还没送完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.meme) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.meme) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7135,7 +7321,7 @@ export class Game {
       this.ui.toast(this.heist.phase === 'run' ? '赃车还没交回去' : '多签还没破完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7283,7 +7469,7 @@ export class Game {
 
   tickRug(dt) {
     if (!this.rug) return;
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.endRug('quiet');
       return;
     }
@@ -7435,7 +7621,7 @@ export class Game {
       this.ui.toast('先把跑路账本处理完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7517,7 +7703,7 @@ export class Game {
 
   tickLiq(dt) {
     if (!this.liq) return;
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.endLiq('quiet');
       return;
     }
@@ -7636,7 +7822,7 @@ export class Game {
       this.ui.toast('先把跑路账本处理完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7744,7 +7930,7 @@ export class Game {
 
   tickSeed(dt) {
     if (!this.seed) return;
-    if (this.mission || this.race || this.war || this.raid) {
+    if (this.mission || this.race || this.war || this.raidFight()) {
       this.endSeed('quiet');
       return;
     }
@@ -7972,7 +8158,7 @@ export class Game {
       this.ui.toast('这一轮打捞还没结束');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raid || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
