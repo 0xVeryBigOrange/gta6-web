@@ -519,17 +519,17 @@ html.phone #rotate-hint button {
 html.phone.portrait #rotate-hint.show { display: flex; }
 html.phone.portrait #prompt {
   left: calc(8px + var(--sal));
-  right: calc(152px + var(--sar));
-  bottom: calc(278px + var(--sab));
+  right: calc(156px + var(--sar));
+  bottom: calc(292px + var(--sab));
   transform: none;
   max-width: none;
   text-align: left;
 }
 html.phone.portrait #speedo {
-  bottom: calc(318px + var(--sab));
+  bottom: calc(332px + var(--sab));
 }
 html.phone.portrait #vitals {
-  bottom: calc(278px + var(--sab));
+  bottom: calc(292px + var(--sab));
 }
 html.phone #minimap-wrap,
 html.phone #minimap { width: 92px; height: 92px; }
@@ -538,21 +538,23 @@ html.phone #minimap-wrap {
   bottom: calc(10px + var(--sab));
 }
 html.phone #joy {
-  width: 108px;
-  height: 108px;
+  width: 118px;
+  height: 118px;
   left: calc(10px + var(--sal));
-  bottom: calc(112px + var(--sab));
+  bottom: calc(118px + var(--sab));
+  touch-action: none;
 }
 html.phone .touch-buttons {
   right: calc(10px + var(--sar));
   bottom: calc(10px + var(--sab));
   display: grid;
-  grid-template-columns: 76px 76px;
+  grid-template-columns: 78px 78px;
   gap: 8px;
 }
 html.phone .touch-buttons button {
-  width: 76px;
-  height: 52px;
+  width: 78px;
+  height: 54px;
+  min-height: 48px;
   font-size: 15px;
   padding: 0;
   touch-action: none;

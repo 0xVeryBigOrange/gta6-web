@@ -869,7 +869,7 @@ export function createUI(root) {
         const cy = rect.top + rect.height / 2;
         let dx = clientX - cx;
         let dy = clientY - cy;
-        const max = rect.width / 2 - 8;
+        const max = rect.width / 2 - 6;
         const mag = Math.hypot(dx, dy) || 1;
         if (mag > max) {
           dx = (dx / mag) * max;
@@ -881,11 +881,11 @@ export function createUI(root) {
         const nx = dx / max;
         const ny = -dy / max;
         const magN = Math.hypot(nx, ny);
-        if (magN < 0.12) {
+        if (magN < 0.08) {
           pad.x = 0;
           pad.y = 0;
         } else {
-          const scaled = Math.min(1, (magN - 0.12) / 0.88);
+          const scaled = Math.min(1, (magN - 0.08) / 0.92);
           pad.x = (nx / magN) * scaled;
           pad.y = (ny / magN) * scaled;
         }
@@ -943,10 +943,15 @@ export function createUI(root) {
         };
         btn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
+          e.stopPropagation();
+          btn.setPointerCapture?.(e.pointerId);
           if (key === 'run' || key === 'fire') on(true);
           else pad[key] = true;
         });
         btn.addEventListener('pointerup', () => {
+          if (key === 'run' || key === 'fire') on(false);
+        });
+        btn.addEventListener('pointercancel', () => {
           if (key === 'run' || key === 'fire') on(false);
         });
         btn.addEventListener('pointerleave', () => {
