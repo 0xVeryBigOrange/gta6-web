@@ -55,9 +55,60 @@ function findBone(model, pattern) {
 
 const CAPS = [0x243044, 0xff6a14, 0xf4f1ea, 0x1f6f86, 0xc23b4e, 0x2f6b3a];
 
-function clothMat(color) {
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.62, metalness: 0.04 });
-  return mat;
+function clothMat(color, roughness = 0.78) {
+  return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.03 });
+}
+
+function leatherMat(color) {
+  return new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.12 });
+}
+
+/** Street jacket, orange badge and shades on the player. Geometry only. */
+export function dressHeroLook(actor) {
+  const jacket = clothMat(0xe24e0c, 0.74);
+  const lining = clothMat(0x2a1810, 0.7);
+  const badge = new THREE.MeshStandardMaterial({
+    color: 0xffb347,
+    emissive: 0xff6a14,
+    emissiveIntensity: 0.35,
+    roughness: 0.38,
+    metalness: 0.18,
+  });
+  for (const x of [-0.16, 0.16]) {
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.42, 0.05), jacket);
+    panel.castShadow = false;
+    panel.position.set(x, 1.38, 0.28);
+    actor.model.add(panel);
+  }
+  const hem = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.22), jacket);
+  hem.castShadow = false;
+  hem.position.set(0, 1.16, 0.24);
+  actor.model.add(hem);
+  const zip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.34, 0.02), lining);
+  zip.castShadow = false;
+  zip.position.set(0, 1.38, 0.29);
+  actor.model.add(zip);
+  const collar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.16), lining);
+  collar.castShadow = false;
+  collar.position.set(0, 1.56, 0.18);
+  actor.model.add(collar);
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.05, 10), badge);
+  patch.castShadow = false;
+  patch.position.set(0.16, 1.44, 0.3);
+  actor.model.add(patch);
+  for (const [name, side] of [['UpperArmL', -1], ['UpperArmR', 1]]) {
+    const arm = findBone(actor.model, new RegExp(`^${name}$`));
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.12), jacket);
+    sleeve.castShadow = false;
+    if (arm) {
+      sleeve.position.set(0, -0.12, 0);
+      arm.add(sleeve);
+    } else {
+      sleeve.position.set(side * 0.32, 1.16, 0.02);
+      actor.model.add(sleeve);
+    }
+  }
+  dressShades(actor);
 }
 
 /** Dark lenses on the player. Geometry only, parented to the head bone. */
@@ -111,7 +162,18 @@ export function dressPed(actor, index) {
     bag.castShadow = false;
     bag.position.set(0.02, 1.16, -0.18);
     actor.model.add(bag);
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 5, 8), leatherMat(color));
+    cuff.rotation.x = Math.PI / 2;
+    cuff.castShadow = false;
+    cuff.position.set(0.28, 0.92, 0.04);
+    actor.model.add(cuff);
     return;
+  }
+  if (kind === 3) {
+    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.18), clothMat(color, 0.86));
+    scarf.castShadow = false;
+    scarf.position.set(0, 1.4, 0.06);
+    actor.model.add(scarf);
   }
   const band = new THREE.Mesh(
     new THREE.TorusGeometry(0.11, 0.016, 5, 10),
@@ -142,6 +204,20 @@ export function dressGang(actor, color) {
   vest.castShadow = false;
   vest.position.set(0, 1.16, 0.1);
   actor.model.add(vest);
+  const stripe = new THREE.Mesh(
+    new THREE.BoxGeometry(0.6, 0.06, 0.4),
+    new THREE.MeshStandardMaterial({ color: 0x140c12, roughness: 0.55, metalness: 0.08 }),
+  );
+  stripe.castShadow = false;
+  stripe.position.set(0, 1.28, 0.1);
+  actor.model.add(stripe);
+  for (const x of [-0.3, 0.3]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 5, 8), mat);
+    band.rotation.x = Math.PI / 2;
+    band.castShadow = false;
+    band.position.set(x, 1.02, 0.04);
+    actor.model.add(band);
+  }
   const cap = new THREE.Mesh(
     new THREE.SphereGeometry(0.15, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
     mat,
@@ -169,4 +245,30 @@ export function locomotion(actor, speed, lock) {
     const scale = Math.min(1.55, Math.max(0.85, speed / 3.3));
     actor.actions.Walk?.setEffectiveTimeScale(scale);
   } else actor.play('Idle');
+}
+
+function cacheBones(actor) {
+  if (actor.bones) return actor.bones;
+  actor.bones = {
+    spine: findBone(actor.model, /spine|chest|torso/i),
+    armL: findBone(actor.model, /upperarm\.l|upperarm_l|upperarml|left.?arm/i),
+    armR: findBone(actor.model, /upperarm\.r|upperarm_r|upperarmr|right.?arm/i),
+  };
+  return actor.bones;
+}
+
+/** Extra breath and arm swing on top of the clip. Mixer overwrites bones each frame. */
+export function poseLife(actor, speed, time) {
+  if (!actor?.model) return;
+  const bones = cacheBones(actor);
+  const idle = speed < 0.7;
+  if (bones.spine) {
+    bones.spine.rotation.x += Math.sin(time * 1.65) * (idle ? 0.038 : 0.014);
+  }
+  if (!idle && bones.armL && bones.armR) {
+    const run = speed > 6.5;
+    const swing = Math.sin(time * (run ? 11.2 : 7.1)) * (run ? 0.2 : 0.11);
+    bones.armL.rotation.x += swing;
+    bones.armR.rotation.x -= swing;
+  }
 }

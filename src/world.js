@@ -3,7 +3,7 @@ import { BILLBOARDS, KIOSKS, STREET_SIGNS } from './chain.js';
 import { PIERS, WORLD, inWater } from './config.js';
 import { mulberry32 } from './util.js';
 import { applyNight, initFacades, makeBuilding, trackGlow } from './facades.js';
-import { getPrices } from './prices.js';
+import { getPrices, peekHistory } from './prices.js';
 
 function pushRibbon(positions, normals, uvs, ax, az, bx, bz, half, y, tile) {
   const dx = bx - ax;
@@ -103,6 +103,58 @@ function quoteLine(step) {
   const p = getPrices();
   if (step % 2 === 0) return `BTC ${money(p.BTC)}   ETH ${money(p.ETH)}   SOL ${money(p.SOL)}`;
   return `ORNG ${money(p.ORNG)}   DOGE ${money(p.DOGE)}   VICE ${money(p.VICE)}`;
+}
+
+function paintKline(ctx, name, values, w, h) {
+  ctx.fillStyle = '#07060d';
+  ctx.fillRect(0, 0, w, h);
+  const first = values[0] || 1;
+  const last = values[values.length - 1] || first;
+  const up = last >= first;
+  const tone = up ? '#3dde73' : '#ff4d5a';
+  ctx.fillStyle = tone;
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillRect(0, h - 10, w, 10);
+  ctx.fillStyle = '#fff4e4';
+  ctx.font = `700 ${Math.round(h * 0.16)}px sans-serif`;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(name, 18, h * 0.22);
+  ctx.fillStyle = tone;
+  ctx.font = `700 ${Math.round(h * 0.14)}px sans-serif`;
+  ctx.textAlign = 'right';
+  const pct = first ? ((last - first) / first) * 100 : 0;
+  ctx.fillText(`${up ? '+' : ''}${pct.toFixed(2)}%`, w - 18, h * 0.22);
+  if (values.length < 2) return;
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (max - min < Math.abs(max) * 0.002) {
+    min *= 0.98;
+    max *= 1.02;
+  }
+  const top = h * 0.36;
+  const bot = h * 0.86;
+  const span = Math.max(1, values.length - 1);
+  ctx.strokeStyle = tone;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  values.forEach((value, i) => {
+    const x = 18 + (i / span) * (w - 36);
+    const y = bot - ((value - min) / (max - min || 1)) * (bot - top);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.stroke();
+  const candleW = Math.max(4, (w - 40) / values.length - 3);
+  for (let i = 1; i < values.length; i += 1) {
+    const prev = values[i - 1];
+    const value = values[i];
+    const x = 18 + (i / span) * (w - 36);
+    const y1 = bot - ((prev - min) / (max - min || 1)) * (bot - top);
+    const y2 = bot - ((value - min) / (max - min || 1)) * (bot - top);
+    ctx.fillStyle = value >= prev ? '#3dde73' : '#ff4d5a';
+    ctx.fillRect(x - candleW / 2, Math.min(y1, y2), candleW, Math.max(3, Math.abs(y2 - y1)));
+  }
 }
 
 function paintTicker(ctx, name, line, accent) {
@@ -1019,6 +1071,39 @@ export function buildWorld(scene, assets, quality = 'high') {
     tickers.push({ ctx, tex, name: spec.name, accent: spec.color });
   }
   let tickerAt = -10;
+  const klines = [];
+  const klineAt = [
+    { name: 'ORNG 巨幕', coin: 'ORNG', x: 16, z: 64.2, yaw: Math.PI, y: 12.4 },
+    { name: 'BTC 街角', coin: 'BTC', x: -18, z: 22, yaw: 0.4, y: 7.6 },
+    { name: 'ETH 夜市', coin: 'ETH', x: 104, z: 68.2, yaw: Math.PI, y: 12.8 },
+    { name: 'SOL 西岸', coin: 'SOL', x: -104, z: 14.2, yaw: 0.2, y: 12.2 },
+  ];
+  for (const spec of klineAt.slice(0, lite ? 2 : klineAt.length)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = lite ? 256 : 512;
+    canvas.height = lite ? 128 : 256;
+    const ctx = canvas.getContext('2d');
+    paintKline(ctx, spec.name, peekHistory(spec.coin), canvas.width, canvas.height);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = lite ? 1 : 4;
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(lite ? 6.4 : 8.6, lite ? 3.2 : 4.3),
+      trackGlow(new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: 0xffffff,
+        roughness: 0.26,
+        metalness: 0.14,
+        side: THREE.DoubleSide,
+      }), 0.7, 1.8),
+    );
+    board.position.set(spec.x, spec.y, spec.z);
+    board.rotation.y = spec.yaw;
+    root.add(board);
+    klines.push({ ctx, tex, name: spec.name, coin: spec.coin, w: canvas.width, h: canvas.height });
+  }
+  let klineTick = -10;
 
   const blocked = (x, z, radius, mode) => {
     if (x < WORLD.minX || x > WORLD.maxX || z < WORLD.minZ || z > WORLD.maxZ) return true;
@@ -1072,12 +1157,20 @@ export function buildWorld(scene, assets, quality = 'high') {
           bulb.material.emissiveIntensity = on ? 2.4 : 0.03;
         });
       }
-      const quoteEvery = lite ? 2.4 : 0.9;
+      const quoteEvery = lite ? 2.8 : 0.9;
       if (tickers.length && time - tickerAt > quoteEvery) {
         tickerAt = time;
         const line = quoteLine(Math.floor(time / quoteEvery));
         for (const board of tickers) {
           paintTicker(board.ctx, board.name, line, board.accent);
+          board.tex.needsUpdate = true;
+        }
+      }
+      const klineEvery = lite ? 3.2 : 1.15;
+      if (klines.length && time - klineTick > klineEvery) {
+        klineTick = time;
+        for (const board of klines) {
+          paintKline(board.ctx, board.name, peekHistory(board.coin), board.w, board.h);
           board.tex.needsUpdate = true;
         }
       }

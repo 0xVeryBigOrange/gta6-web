@@ -83,18 +83,18 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
   } else if (/pant/i.test(name) || /leg/i.test(mesh)) {
     next.color.setHex(outfit.pants ?? 0x1e2433);
     next.map = maps.denim || null;
-    next.roughness = 0.84;
+    next.roughness = 0.88;
     next.metalness = 0.02;
   } else if (/shirt|vest|jacket/i.test(name)) {
     next.color.setHex(outfit.cloth);
     next.map = maps.cloth || null;
     if (maps.clothNor) {
       next.normalMap = maps.clothNor;
-      next.normalScale = new THREE.Vector2(0.45, 0.45);
+      next.normalScale = new THREE.Vector2(0.62, 0.62);
     }
     if (/vest/i.test(name)) next.color.multiplyScalar(0.82);
-    next.roughness = 0.74;
-    next.metalness = 0.02;
+    next.roughness = /jacket/i.test(name) ? 0.58 : 0.8;
+    next.metalness = /jacket/i.test(name) ? 0.08 : 0.02;
   } else if (/black/i.test(name)) {
     next.color.setHex(outfit.cloth);
     next.color.multiplyScalar(0.45);

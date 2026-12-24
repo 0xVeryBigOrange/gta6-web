@@ -4,7 +4,7 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { loadExtraCars, loadExtraPeople, loadGameAssets, setCarLamps } from './assets.js';
 import { buildWorld } from './world.js';
-import { createActor, dressGang, dressPed, dressShades, locomotion } from './actors.js';
+import { createActor, dressGang, dressHeroLook, dressPed, locomotion, poseLife } from './actors.js';
 import { buildBike, buildHeli, buildPlane, spinParts } from './rides.js';
 import {
   COINS,
@@ -649,7 +649,7 @@ export class Game {
     let dprCap = spec.dpr * (this.dprCut || 1);
     let shadow = spec.shadow;
     if (phone) {
-      dprCap = Math.min(dprCap, 1);
+      dprCap = Math.min(dprCap, spec.phoneDpr || 1);
       far = this.tier === 'low' ? 1100 : Math.min(far, 1400);
       shadow = Math.min(shadow, 1024);
     }
@@ -1716,7 +1716,7 @@ export class Game {
   rayDamage(spec) {
     this.camera.updateMatrixWorld();
     const origin = this.camera.position;
-    const dir = new THREE.Vector3();
+    const dir = this.shotDir || (this.shotDir = new THREE.Vector3());
     this.camera.getWorldDirection(dir);
     let best = null;
     let bestT = spec.range;
@@ -2179,13 +2179,22 @@ export class Game {
     this.gun.visible = !this.vehicle && this.weapon === 'pistol';
     this.rifle.visible = !this.vehicle && this.weapon === 'rifle';
     this.actor.mixer.update(step);
+    if (!this.vehicle) poseLife(this.actor, this.player.speed, this.time);
     this.placeWeapon(this.weapon === 'rifle' ? this.rifle : this.gun);
     if (this.localTag) this.localTag.position.y = this.vehicle ? 3.15 : 2.62;
+    const phone = this.phoneLayout();
+    const nearMix = phone ? 34 : 72;
+    const midMix = phone ? 52 : 96;
+    this.animTick = (this.animTick || 0) + 1;
     for (const npc of this.npcs) {
       if (!npc.actor.model.visible) continue;
       npc.actor.model.position.set(npc.x, 0, npc.z);
       npc.actor.model.rotation.y = npc.yaw;
-      if (Math.hypot(npc.x - this.player.x, npc.z - this.player.z) < 72) npc.actor.mixer.update(step);
+      const d = Math.hypot(npc.x - this.player.x, npc.z - this.player.z);
+      if (d < nearMix || (d < midMix && this.animTick % 2 === 0)) {
+        npc.actor.mixer.update(step);
+        if (d < nearMix) poseLife(npc.actor, npc.speed || 0, this.time + npc.x);
+      }
     }
     const farDist = (TIER_CAPS[this.tier] || TIER_CAPS.low).cars;
     for (const v of this.vehicles) {
@@ -2209,7 +2218,8 @@ export class Game {
       opacity: 0.34,
       depthWrite: false,
     });
-    this.contact = new THREE.InstancedMesh(geo, mat, 24);
+    this.contact = new THREE.InstancedMesh(geo, mat, 36);
+    this.contactSpots = [];
     this.contact.count = 0;
     this.contact.frustumCulled = false;
     this.contact.renderOrder = 1;
@@ -2221,11 +2231,12 @@ export class Game {
 
   updateContact() {
     if (!this.contact) return;
-    const cap = this.quality === 'low' ? 6 : this.quality === 'mid' ? 12 : 24;
+    const cap = this.quality === 'low' ? 8 : this.quality === 'mid' ? 16 : 36;
     const focus = this.focus();
-    const spots = [];
+    const spots = this.contactSpots || (this.contactSpots = []);
+    spots.length = 0;
     const push = (x, z, scale) => {
-      if (spots.length >= cap) return;
+      if (spots.length >= cap * 3) return;
       spots.push(x, z, scale);
     };
     if (this.vehicle) {
@@ -2238,11 +2249,17 @@ export class Game {
       push(this.player.x, this.player.z, 0.48);
     }
     for (const ride of this.vehicles) {
-      if (spots.length >= cap) break;
+      if (spots.length >= cap * 3) break;
       if (ride === this.vehicle || !ride.mesh?.visible) continue;
       if (ride.kind === 'plane' || ride.kind === 'heli' || ride.kind === 'boat') continue;
       if (Math.hypot(ride.x - focus.x, ride.z - focus.z) > 34) continue;
       push(ride.x, ride.z, ride.underglow?.visible ? 0.58 : ride.kind === 'bike' ? 0.62 : 1);
+    }
+    for (const npc of this.npcs) {
+      if (spots.length >= cap * 3) break;
+      if (!npc.alive || !npc.actor?.model?.visible) continue;
+      if (Math.hypot(npc.x - focus.x, npc.z - focus.z) > (this.quality === 'low' ? 18 : 28)) continue;
+      push(npc.x, npc.z, 0.42);
     }
     const dummy = this.contactDummy;
     for (let i = 0; i < spots.length; i += 3) {
@@ -2347,12 +2364,12 @@ export class Game {
     this.sun.target.position.set(focus.x, 0, focus.z);
     this.sun.shadow.camera.updateProjectionMatrix();
     const dusk = elev > 0.16 && elev < 0.4;
-    const horizon = new THREE.Color().setHSL(
+    const horizon = (this.skyHorizon || (this.skyHorizon = new THREE.Color())).setHSL(
       dusk ? 0.05 : (day > 0.18 ? 0.08 : 0.68),
       dusk ? 0.82 : (day > 0.18 ? 0.48 : 0.48),
       dusk ? 0.5 : 0.04 + day * 0.5,
     );
-    const top = new THREE.Color().setHSL(night > 0.7 ? 0.68 : 0.54, night > 0.7 ? 0.58 : 0.66, 0.025 + day * 0.46);
+    const top = (this.skyTop || (this.skyTop = new THREE.Color())).setHSL(night > 0.7 ? 0.68 : 0.54, night > 0.7 ? 0.58 : 0.66, 0.025 + day * 0.46);
     this.sky.material.uniforms.uTop.value.copy(top);
     this.sky.material.uniforms.uHorizon.value.copy(horizon);
     this.sky.material.uniforms.uSun.value.set(Math.cos(az), Math.max(0.02, elev), Math.sin(az) * 0.55);
@@ -3329,7 +3346,7 @@ export class Game {
   }
 
   dressHero(actor) {
-    const cloth = new THREE.MeshStandardMaterial({ color: 0xff6a14, roughness: 0.55 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0xff6a14, roughness: 0.8, metalness: 0.03 });
     const bag = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.26, 0.14), cloth);
     bag.castShadow = true;
     bag.position.set(0, 1.18, -0.2);
@@ -3341,7 +3358,7 @@ export class Game {
     chain.rotation.x = Math.PI / 2;
     chain.position.set(0, 1.4, 0.1);
     actor.model.add(chain);
-    dressShades(actor);
+    dressHeroLook(actor);
     this.localTag = makeNameTag(this.displayName(), '#ff6a14');
     actor.model.add(this.localTag);
   }

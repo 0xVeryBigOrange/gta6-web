@@ -110,6 +110,11 @@ export function getHistory(id) {
   return history[id] ? history[id].slice() : [];
 }
 
+/** Live history row. Callers must not mutate it. */
+export function peekHistory(id) {
+  return history[id] || [];
+}
+
 export function noteHistory() {
   const prices = getPrices();
   for (const coin of COINS) {
