@@ -76,6 +76,7 @@ export const ACHIEVEMENTS = [
   { id: 'tune', name: '进过车间', desc: '在链上改装车库完成一次改装', stat: 'tunes', need: 1, reward: 500 },
   { id: 'glow', name: '底盘会发光', desc: '给车点亮一圈霓虹底盘灯', stat: 'glows', need: 1, reward: 450 },
   { id: 'whale_sea', name: '公海鲸鱼', desc: '开离岸快艇打捞完一轮公海空投', stat: 'salvages', need: 1, reward: 900 },
+  { id: 'spread', name: '跨所平仓', desc: '完成跨所套利暗战，或做成一次闪贷搬砖', stat: 'arbs', need: 1, reward: 1000 },
 ];
 
 const TRACK_STAT = {
@@ -118,6 +119,8 @@ const TRACK_STAT = {
   tune: 'tunes',
   glow: 'glows',
   salvage: 'salvages',
+  arb: 'arbs',
+  arbStory: 'arbStories',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -166,6 +169,8 @@ export function emptyStats() {
     tunes: 0,
     glows: 0,
     salvages: 0,
+    arbs: 0,
+    arbStories: 0,
   };
 }
 
