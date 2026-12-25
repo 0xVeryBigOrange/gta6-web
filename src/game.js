@@ -75,6 +75,7 @@ import { LIQ_HOME, pickLiqStart } from './liq.js';
 import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
 import { RUG_BUOY, RUG_DOCK, RUG_EDGE, pickRugStart } from './rug.js';
 import { BEACH_BOAT, BEACH_DOCK, SALVAGE, readSalvageBest } from './salvage.js';
+import { ARB, arbPayout, pickRoute, readArbRuns, rideReady, spreadNow, tuneLevel } from './arb.js';
 import {
   CUSTOMS,
   GLOWS,
@@ -168,6 +169,10 @@ export class Game {
     this.raceBest = {};
     this.salvageBest = 0;
     this.salvage = null;
+    this.arb = null;
+    this.arbRuns = 0;
+    this.arbClock = 0;
+    this.arbRideTold = 0;
     this.turf = readTurf(null);
     this.shocks = readShocks(null);
     this.shock = null;
@@ -335,7 +340,18 @@ export class Game {
       startRaid: () => this.debugStartRaid(),
       startBell: () => this.debugStartBell(),
       startMeme: () => this.debugStartMeme(),
+      startArb: () => this.debugStartArb(),
       beginMeme: () => this.beginMeme(),
+      beginArb: () => this.beginArb(),
+      arbState: () => ({
+        on: !!this.arb,
+        phase: this.arb?.phase || '',
+        left: this.arb?.left || 0,
+        spread: this.arb ? spreadNow(this.arb.left, this.arb.total, this.arb.start) : 0,
+        from: this.arb?.from?.name || '',
+        to: this.arb?.to?.name || '',
+        runs: this.arbRuns || 0,
+      }),
       beginSalvage: () => this.beginSalvage(),
       salvageState: () => ({
         on: !!this.salvage,
@@ -1228,6 +1244,7 @@ export class Game {
       this.tickMoto(dt);
       this.tickMeme(dt);
       this.tickSalvage(dt);
+      this.tickArb(dt);
       this.updateWake(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
@@ -1841,9 +1858,10 @@ export class Game {
     if (this.heist) this.failHeist('送到医院，抢劫失败');
     if (this.meme) this.failMeme('送到医院，喊单中断');
     if (this.salvage) this.failSalvage('送到医院，打捞中断');
+    if (this.arb) this.failArb('送到医院，搬砖中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme');
+    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb');
     if (failed) this.failMission('送到医院，任务失败');
     this.ui.toast(`橙子医院把你捞回来了，账单 ${fmtUsd(fine)}`);
     this.actor.play('Idle', { fade: 0.05 });
@@ -1942,11 +1960,12 @@ export class Game {
     if (this.vehicle) this.exitVehicle();
     this.teleport(SPOTS.safehouse.x + 6, SPOTS.safehouse.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme');
+    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb');
     if (failed) this.failMission('被 SEC 约谈，任务失败');
     if (this.heist) this.failHeist('被 SEC 约谈，抢劫失败');
     if (this.meme) this.failMeme('被 SEC 约谈，喊单中断');
     if (this.salvage) this.failSalvage('被 SEC 约谈，打捞中断');
+    if (this.arb) this.failArb('被 SEC 约谈，搬砖中断');
     this.audio.fail();
     this.ui.toast(`约谈结束，罚款 ${fmtUsd(fine)}`);
   }
@@ -1976,6 +1995,7 @@ export class Game {
     });
     if (this.bellRing && mission?.id !== 'story-bell') this.bellRing.visible = false;
     if (this.memeRing && mission?.id !== 'story-meme' && !this.meme) this.memeRing.visible = false;
+    if (this.arbRing && mission?.id !== 'story-arb' && !this.arb) this.arbRing.visible = false;
     if (mission?.id && String(mission.id).startsWith('story-')) {
       this.updateStoryMission(mission, dt);
       return;
@@ -2461,6 +2481,11 @@ export class Game {
       if (salvageDesk && !this.salvage) {
         const best = this.salvageBest ? ` · 最佳 ${formatRaceTime(this.salvageBest)}` : '';
         bits.push(`${this.phoneLayout() ? '按互动接公海空投打捞' : '按 E 接公海空投打捞'}${best}`);
+      }
+      const arbDesk = ACTIVITIES.find((job) => job.kind === 'arb' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
+      if (arbDesk && !this.arb) {
+        const lit = this.storyChapter >= CHAPTERS.length ? ' · 已解锁' : '';
+        bits.push(`${this.phoneLayout() ? '按互动接跨所闪贷搬砖' : '按 E 接跨所闪贷搬砖'}${lit}`);
       }
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
@@ -3080,6 +3105,7 @@ export class Game {
     this.objectiveSig = '';
     if (this.bellRing) this.bellRing.visible = false;
     if (this.memeRing) this.memeRing.visible = false;
+    if (this.arbRing) this.arbRing.visible = false;
     this.audio.fail();
     this.ui.toast(reason);
     if (raid) this.ui.toast('零日还在西码头。再去找他，可以从头再来');
@@ -3237,6 +3263,8 @@ export class Game {
     this.raceBest = readRaceBests(data.raceBest);
     this.salvageBest = readSalvageBest(data.salvageBest);
     this.endSalvage('quiet');
+    this.arbRuns = readArbRuns(data.arbRuns);
+    this.endArb('quiet');
     this.turf = readTurf(data.turf);
     this.shocks = readShocks(data.shocks);
     this.customs = readCustoms(data.customs);
@@ -3290,6 +3318,7 @@ export class Game {
       daily: this.daily,
       raceBest: this.raceBest || {},
       salvageBest: this.salvageBest || 0,
+      arbRuns: this.arbRuns || 0,
       turf: {
         owned: [...(this.turf?.owned || [])],
         taken: this.turf?.taken || 0,
@@ -3420,11 +3449,12 @@ export class Game {
       const motoMark = job.kind === 'moto';
       const memeMark = job.kind === 'meme';
       const salvageMark = job.kind === 'salvage';
+      const arbMark = job.kind === 'arb';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: arbMark ? 0x7dffa6 : salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: arbMark ? 0x2ea85a : salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -3454,6 +3484,13 @@ export class Game {
     this.memeRing.rotation.x = Math.PI / 2;
     this.memeRing.visible = false;
     this.scene.add(this.memeRing);
+    this.arbRing = new THREE.Mesh(
+      new THREE.TorusGeometry(8, 0.16, 6, 24),
+      new THREE.MeshStandardMaterial({ color: 0x7dffa6, emissive: 0x2ea85a, emissiveIntensity: 0.95, roughness: 0.35 }),
+    );
+    this.arbRing.rotation.x = Math.PI / 2;
+    this.arbRing.visible = false;
+    this.scene.add(this.arbRing);
     this.addChainBanner();
     this.raceMarks = [0, 1].map((i) => {
       const mesh = new THREE.Mesh(
@@ -3753,7 +3790,7 @@ export class Game {
   }
 
   raidBusy() {
-    return !!(this.mission || this.race || this.salvage || this.heist || this.rug || this.liq || this.seed || this.moto || this.meme || this.fare || this.taxi || this.war);
+    return !!(this.mission || this.race || this.salvage || this.heist || this.rug || this.liq || this.seed || this.moto || this.meme || this.arb || this.fare || this.taxi || this.war);
   }
 
   turfIncomeNow() {
@@ -4283,6 +4320,25 @@ export class Game {
     if (this.mode !== 'play') this.setMode('play');
   }
 
+  debugStartArb() {
+    const index = CHAPTERS.findIndex((item) => item.id === 'story-arb');
+    const chapter = CHAPTERS[index];
+    this.guideStep = GUIDE.length;
+    this.storyChapter = index;
+    this.endShock('quiet');
+    this.endArb('quiet');
+    this.mission = { id: chapter.id, phase: 'go', held: 0, left: 0, total: 0, start: chapter.spread, gate: 0 };
+    this.objectiveSig = '';
+    this.wanted = 0;
+    if (this.vehicle) this.exitVehicle();
+    this.teleport(chapter.start.x, chapter.start.z + 4, 0);
+    this.camYaw = Math.PI;
+    this.camPitch = 0.35;
+    this.camDist = 12;
+    this.lookSmooth = null;
+    if (this.mode !== 'play') this.setMode('play');
+  }
+
   buildRaidProps() {
     const rackMat = new THREE.MeshStandardMaterial({ color: 0x1b2430, metalness: 0.45, roughness: 0.4, emissive: 0x123044, emissiveIntensity: 0.35 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x3df0ff, emissive: 0x3df0ff, emissiveIntensity: 0.8, roughness: 0.3 });
@@ -4353,7 +4409,7 @@ export class Game {
       }
       return {
         target: chapter.gear,
-        text: this.vehicle ? '故事 10/12 · 先下车拿切割器' : '故事 10/12 · 去东市拿切割器',
+        text: this.vehicle ? '故事 10/13 · 先下车拿切割器' : '故事 10/13 · 去东市拿切割器',
         done: false,
       };
     }
@@ -4362,7 +4418,7 @@ export class Game {
         mission.phase = 'drive';
         this.ui.toast('开去南岸机房。到了下车');
       }
-      return { target: chapter.car, text: '故事 10/12 · 按 F 上黄色 SUV', done: false };
+      return { target: chapter.car, text: '故事 10/13 · 按 F 上黄色 SUV', done: false };
     }
     if (mission.phase === 'drive') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -4375,7 +4431,7 @@ export class Game {
           this.ui.toast('把黄色 SUV 开到门口');
         }
       } else this.raidHint = false;
-      return { target: chapter.door, text: '故事 10/12 · 把黄车开到机房', done: false };
+      return { target: chapter.door, text: '故事 10/13 · 把黄车开到机房', done: false };
     }
     if (mission.phase === 'in') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -4386,7 +4442,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 10/12 · 先下车，再走进机房' : '故事 10/12 · 走进机房',
+        text: this.vehicle ? '故事 10/13 · 先下车，再走进机房' : '故事 10/13 · 走进机房',
         done: false,
       };
     }
@@ -4400,7 +4456,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 10/12 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
+          text: `故事 10/13 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
           done: false,
         };
       }
@@ -4418,8 +4474,8 @@ export class Game {
     return {
       target: chapter.escape,
       text: this.wanted > 0
-        ? `故事 10/12 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
-        : '故事 10/12 · 星星没了，进安全屋交货',
+        ? `故事 10/13 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
+        : '故事 10/13 · 星星没了，进安全屋交货',
       done: home && this.wanted === 0,
     };
   }
@@ -5134,6 +5190,10 @@ export class Game {
       mark.mesh.visible = !done && Math.hypot(mark.job.x - here.x, mark.job.z - here.z) < 220;
       mark.mesh.rotation.y = this.time;
       mark.mesh.position.y = 2.1 + Math.sin(this.time * 2 + mark.job.x) * 0.15;
+      if (mark.job.kind === 'arb') {
+        const lit = this.storyChapter >= CHAPTERS.length ? 1.28 + Math.sin(this.time * 3.2) * 0.12 : 1;
+        mark.mesh.scale.setScalar(lit);
+      }
     }
     if (this.race) {
       this.updateStreetRace(dt, here);
@@ -5145,6 +5205,7 @@ export class Game {
     this.ui.setRace('');
     if (this.war || this.raid) return;
     if (this.mission) return;
+    if (this.arb) return;
     if (this.guideStep < GUIDE.length) {
       const step = GUIDE[this.guideStep];
       let done = false;
@@ -5356,6 +5417,10 @@ export class Game {
       }
       if (job.kind === 'meme') {
         this.beginMeme();
+        return true;
+      }
+      if (job.kind === 'arb') {
+        this.beginArb();
         return true;
       }
       if (job.kind === 'salvage') {
@@ -5574,6 +5639,20 @@ export class Game {
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (this.mission?.id === 'story-arb') {
+      const chapter = CHAPTERS.find((item) => item.id === 'story-arb');
+      const spot = this.mission.phase === 'run' ? chapter.end : chapter.start;
+      ctx.fillStyle = '#7dffa6';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (this.arb) {
+      const spot = this.arb.phase === 'run' ? this.arb.to : this.arb.from;
+      ctx.fillStyle = '#7dffa6';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#7dffa6';
     ctx.fillRect(toX(CUSTOMS.x) - 3, toY(CUSTOMS.z) - 3, 6, 6);
     if (this.shock) {
@@ -5704,6 +5783,8 @@ export class Game {
     this.raceBest = {};
     this.salvageBest = 0;
     this.endSalvage('quiet');
+    this.arbRuns = 0;
+    this.endArb('quiet');
     this.turf = readTurf(null);
     this.shocks = readShocks(null);
     this.endShock('quiet');
@@ -6419,16 +6500,16 @@ export class Game {
         done = dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
       }
     } else if (chapter.kind === 'escape') {
-      text = `故事 5/12 · ${this.wanted} 星，甩掉后再进安全屋`;
+      text = `故事 5/13 · ${this.wanted} 星，甩掉后再进安全屋`;
       done = this.wanted === 0 && dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
     } else if (chapter.kind === 'fly') {
       const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-      text = flying ? '故事 6/12 · 继续拉高，超过 12 米' : chapter.objective;
+      text = flying ? '故事 6/13 · 继续拉高，超过 12 米' : chapter.objective;
       done = !!flying && here.y > 12;
     } else if (chapter.kind === 'gates') {
       const gate = chapter.gates[Math.min(mission.gate, chapter.gates.length - 1)];
       target = gate;
-      text = `故事 7/12 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
+      text = `故事 7/13 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
       if (mission.gate < chapter.gates.length && dist2(here.x, here.z, gate.x, gate.z) < gate.r ** 2) {
         mission.gate += 1;
         if (mission.gate >= chapter.gates.length) done = true;
@@ -6441,7 +6522,7 @@ export class Game {
         }
       } else {
         const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-        text = '故事 8/12 · 拉高离开港口';
+        text = '故事 8/13 · 拉高离开港口';
         done = !!flying && here.y > 12;
       }
     } else if (chapter.kind === 'vault') {
@@ -6456,6 +6537,12 @@ export class Game {
       done = step.done;
     } else if (chapter.kind === 'meme') {
       const step = this.updateMemeStory(chapter, mission, here, dt);
+      if (step.failed) return;
+      target = step.target;
+      text = step.text;
+      done = step.done;
+    } else if (chapter.kind === 'arb') {
+      const step = this.updateArbStory(chapter, mission, here, dt);
       if (step.failed) return;
       target = step.target;
       text = step.text;
@@ -6478,14 +6565,14 @@ export class Game {
           if (inside) mission.held = (mission.held || 0) + dt;
           const need = phone ? chapter.holdPhone : chapter.hold;
           const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
-          text = inside ? `故事 11/12 · 敲钟还剩 ${left}s，别出圈` : '故事 11/12 · 回到金圈里，接着敲';
+          text = inside ? `故事 11/13 · 敲钟还剩 ${left}s，别出圈` : '故事 11/13 · 回到金圈里，接着敲';
           if ((mission.held || 0) >= need) {
             mission.phase = 'run';
             mission.left = phone ? chapter.limitPhone : chapter.limit;
             this.placeBellRing(chapter.bell, bellR, false);
             this.ui.toast('钟响了。把开盘截图开回汪言');
             target = chapter.back;
-            text = `故事 11/12 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+            text = `故事 11/13 · 送回汪言 · ${Math.ceil(mission.left)}s`;
           }
         } else text = chapter.objective;
       } else {
@@ -6496,7 +6583,7 @@ export class Game {
           return;
         }
         target = chapter.back;
-        text = `故事 11/12 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+        text = `故事 11/13 · 送回汪言 · ${Math.ceil(mission.left)}s`;
         done = dist2(here.x, here.z, chapter.back.x, chapter.back.z) < backR * backR;
       }
     }
@@ -6535,7 +6622,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 9/12 · 先下车，再走进金库门' : '故事 9/12 · 走进金库门',
+        text: this.vehicle ? '故事 9/13 · 先下车，再走进金库门' : '故事 9/13 · 走进金库门',
         done: false,
       };
     }
@@ -6549,7 +6636,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 9/12 · 搬走储备 ${got.filter(Boolean).length}/3`,
+          text: `故事 9/13 · 搬走储备 ${got.filter(Boolean).length}/3`,
           done: false,
         };
       }
@@ -6560,7 +6647,7 @@ export class Game {
     }
     return {
       target: chapter.escape,
-      text: `故事 9/12 · 逃回安全屋 · ${this.wanted} 星`,
+      text: `故事 9/13 · 逃回安全屋 · ${this.wanted} 星`,
       done: dist2(here.x, here.z, chapter.escape.x, chapter.escape.z) < chapter.escape.r ** 2,
     };
   }
@@ -6585,7 +6672,8 @@ export class Game {
     if (!this.mission || this.mission.id !== chapter.id) return;
     this.mission = null;
     if (this.memeRing) this.memeRing.visible = false;
-    if (chapter.kind === 'vault' || chapter.kind === 'raid' || chapter.kind === 'meme') {
+    if (this.arbRing) this.arbRing.visible = false;
+    if (chapter.kind === 'vault' || chapter.kind === 'raid' || chapter.kind === 'meme' || chapter.kind === 'arb') {
       this.wanted = 0;
       this.ensurePolice(true);
     }
@@ -6606,6 +6694,10 @@ export class Game {
     else if (chapter.kind === 'meme') {
       this.noteTrack('launch', 1);
       this.noteTrack('meme', 1);
+    } else if (chapter.kind === 'arb') {
+      this.noteTrack('arbStory', 1);
+      this.noteTrack('arb', 1);
+      this.ui.toast('跨所闪贷搬砖已解锁。交易所门口的绿灯可以反复接单');
     }
     else this.noteTrack(null, 0);
     this.walletSig = '';
@@ -7117,7 +7209,7 @@ export class Game {
         const target = this.memeStorySpot(chapter, mission);
         const radius = phone ? target.rPhone : target.r;
         this.placeMemeRing(target, radius, true);
-        return { target, text: `故事 12/12 · 点亮喊单 ${lit}/3`, done: false };
+        return { target, text: `故事 12/13 · 点亮喊单 ${lit}/3`, done: false };
       }
     }
     if (mission.phase === 'hold') {
@@ -7138,8 +7230,8 @@ export class Game {
       } else {
         const leftHold = Math.max(0, Math.ceil(need - (mission.held || 0)));
         const text = inside
-          ? `故事 12/12 · 护盘 ${leftHold}s · ${Math.ceil(mission.left)}s`
-          : `故事 12/12 · 回交易所护盘 · ${Math.ceil(mission.left)}s`;
+          ? `故事 12/13 · 护盘 ${leftHold}s · ${Math.ceil(mission.left)}s`
+          : `故事 12/13 · 回交易所护盘 · ${Math.ceil(mission.left)}s`;
         return { target: chapter.hold, text, done: false };
       }
     }
@@ -7153,7 +7245,7 @@ export class Game {
     this.placeMemeRing(chapter.drop, dropR, true);
     return {
       target: chapter.drop,
-      text: `故事 12/12 · 送回安全屋 · ${Math.ceil(mission.left)}s`,
+      text: `故事 12/13 · 送回安全屋 · ${Math.ceil(mission.left)}s`,
       done: dist2(here.x, here.z, chapter.drop.x, chapter.drop.z) < dropR * dropR,
     };
   }
@@ -7163,7 +7255,7 @@ export class Game {
       this.ui.toast('这一轮喊单还没喊完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.arb) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7245,7 +7337,7 @@ export class Game {
       this.ui.toast('这一单还没送完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.meme) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.meme || this.arb) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -8175,7 +8267,7 @@ export class Game {
       this.ui.toast('这一轮打捞还没结束');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.arb) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -8299,5 +8391,237 @@ export class Game {
     this.salvage = null;
     this.clearSalvageBuoys();
     this.objectiveSig = '';
+  }
+
+  placeArbRing(spot, radius, on) {
+    if (!this.arbRing) return;
+    this.arbRing.visible = !!on;
+    if (!on || !spot) return;
+    this.arbRing.position.set(spot.x, 0.25, spot.z);
+    const scale = Math.max(0.55, radius / 8);
+    this.arbRing.scale.set(scale, scale, scale);
+  }
+
+  arbHud(prefix, run) {
+    const spread = spreadNow(run.left, run.total, run.start);
+    const pay = arbPayout({
+      spread,
+      start: run.start,
+      left: run.left,
+      total: run.total,
+      bike: this.vehicle?.kind === 'bike',
+      tuned: tuneLevel(this.customs),
+    });
+    return `${prefix} · 价差 ${spread.toFixed(1)}% · ${Math.max(0, Math.ceil(run.left))}s · 约 ${fmtUsd(pay)}`;
+  }
+
+  updateArbStory(chapter, mission, here, dt) {
+    const phone = this.phoneLayout();
+    const start = chapter.start;
+    const end = chapter.end;
+    const startR = phone ? start.rPhone : start.r;
+    const endR = phone ? end.rPhone : end.r;
+    const holding = mission.phase === 'go' || mission.phase === 'hold';
+    if (holding) {
+      this.placeArbRing(start, startR, true);
+      const inside = dist2(here.x, here.z, start.x, start.z) < startR * startR;
+      if (mission.phase === 'go' && inside) {
+        mission.phase = 'hold';
+        mission.held = mission.held || 0;
+        this.ui.toast('站在圈里，闪贷凭证会提出来');
+      }
+      if (mission.phase === 'hold') {
+        if (inside) mission.held = (mission.held || 0) + dt;
+        const need = phone ? chapter.holdPhone : chapter.hold;
+        const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
+        const text = inside
+          ? `故事 13/13 · 提取凭证 ${left}s，别出圈`
+          : '故事 13/13 · 回到交易所圈里，接着提';
+        if ((mission.held || 0) >= need) {
+          mission.phase = 'run';
+          mission.left = phone ? chapter.limitPhone : chapter.limit;
+          mission.total = mission.left;
+          mission.start = chapter.spread || ARB.startSpread;
+          this.wanted = Math.max(this.wanted, 3);
+          this.ensurePolice(true);
+          this.placeArbRing(end, endR, true);
+          this.ui.toast('窗口开了。上车或骑摩托，夹子帮来了');
+          return {
+            target: end,
+            text: this.arbHud('故事 13/13', mission),
+            done: false,
+          };
+        }
+        return { target: start, text, done: false };
+      }
+      return { target: start, text: chapter.objective, done: false };
+    }
+    mission.left = (mission.left ?? (phone ? chapter.limitPhone : chapter.limit)) - dt;
+    mission.total = mission.total || (phone ? chapter.limitPhone : chapter.limit);
+    mission.start = mission.start || chapter.spread || ARB.startSpread;
+    if (mission.left <= 0) {
+      this.placeArbRing(null, 0, false);
+      this.failMission('价差归零了。再去找汪言');
+      return { failed: true };
+    }
+    this.placeArbRing(end, endR, true);
+    const arrived = dist2(here.x, here.z, end.x, end.z) < endR * endR;
+    if (arrived && !rideReady(this.vehicle)) {
+      if (this.time > (this.arbRideTold || 0)) {
+        this.arbRideTold = this.time + 3;
+        this.ui.toast('先上车或骑链轮摩托，再平仓');
+      }
+      return { target: end, text: this.arbHud('故事 13/13 · 先上车', mission), done: false };
+    }
+    return {
+      target: end,
+      text: this.arbHud('故事 13/13', mission),
+      done: arrived && rideReady(this.vehicle),
+    };
+  }
+
+  beginArb() {
+    if (this.arb) {
+      this.ui.toast('这一单搬砖还没平仓');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.salvage) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完');
+      return false;
+    }
+    if (this.time < (this.arbClock || 0)) {
+      this.ui.toast(`下一单还在报价，${Math.ceil(this.arbClock - this.time)} 秒后再来`);
+      return false;
+    }
+    const phone = this.phoneLayout();
+    const route = pickRoute(this.rng);
+    this.arb = {
+      phase: 'go',
+      held: 0,
+      from: route.from,
+      to: route.to,
+      left: 0,
+      total: phone ? ARB.windowPhone : ARB.window,
+      start: ARB.startSpread,
+    };
+    this.objectiveSig = '';
+    this.audio.resume();
+    this.ui.toast(`闪贷搬砖：先去${route.from.name}提取凭证，再冲到${route.to.name}`);
+    return true;
+  }
+
+  failArb(reason) {
+    if (!this.arb && reason !== 'quiet') {
+      this.endArb('quiet');
+      return;
+    }
+    const gas = Math.min(this.usd, ARB.gas);
+    if (gas > 0 && reason && reason !== 'quiet') {
+      this.usd -= gas;
+      this.walletSig = '';
+    }
+    this.arbClock = this.time + ARB.cool;
+    this.endArb('fail');
+    this.audio.fail();
+    if (reason && reason !== 'quiet') {
+      this.ui.toast(gas > 0 ? `${reason} · Gas ${fmtUsd(gas)}` : reason);
+    }
+  }
+
+  endArb() {
+    this.arb = null;
+    if (this.arbRing && this.mission?.id !== 'story-arb') this.arbRing.visible = false;
+    this.objectiveSig = '';
+  }
+
+  finishArb() {
+    const run = this.arb;
+    if (!run) return;
+    const spread = spreadNow(run.left, run.total, run.start);
+    const pay = arbPayout({
+      spread,
+      start: run.start,
+      left: run.left,
+      total: run.total,
+      bike: this.vehicle?.kind === 'bike',
+      tuned: tuneLevel(this.customs),
+    });
+    this.usd += pay;
+    this.rep += 14;
+    this.arbRuns = (this.arbRuns || 0) + 1;
+    this.wanted = 0;
+    this.ensurePolice(true);
+    this.walletSig = '';
+    this.arbClock = this.time + ARB.cool;
+    this.endArb('done');
+    this.audio.success();
+    this.ui.toast(`平仓完成，+${fmtUsd(pay)} · 第 ${this.arbRuns} 单`);
+    this.noteTrack('arb', 1);
+    this.save();
+  }
+
+  tickArb(dt) {
+    if (!this.arb) return;
+    if (this.mission?.id === 'story-arb') {
+      this.endArb('quiet');
+      return;
+    }
+    const phone = this.phoneLayout();
+    const run = this.arb;
+    const fromR = phone ? ARB.desk.rPhone : ARB.desk.r;
+    const toR = phone ? 12 : 8;
+    const here = this.focus();
+    if (run.phase === 'go' || run.phase === 'hold') {
+      this.placeArbRing(run.from, fromR, true);
+      const inside = dist2(here.x, here.z, run.from.x, run.from.z) < fromR * fromR;
+      if (run.phase === 'go' && inside) {
+        run.phase = 'hold';
+        run.held = 0;
+        this.ui.toast('站在圈里提取闪贷凭证');
+      }
+      if (run.phase === 'hold') {
+        if (inside) run.held = (run.held || 0) + dt;
+        const need = phone ? ARB.holdPhone : ARB.hold;
+        if ((run.held || 0) >= need) {
+          run.phase = 'run';
+          run.left = run.total;
+          this.wanted = Math.max(this.wanted, 2);
+          this.ensurePolice(true);
+          this.ui.toast(`凭证到手。价差 ${run.start.toFixed(1)}%，冲到${run.to.name}`);
+        } else {
+          const left = Math.max(0, Math.ceil(need - (run.held || 0)));
+          const text = inside ? `搬砖 · 提取凭证 ${left}s` : `搬砖 · 回${run.from.name}提取凭证`;
+          this.showMarker(run.from, text);
+          return;
+        }
+      } else {
+        this.showMarker(run.from, `搬砖 · 去${run.from.name}提取凭证`);
+        return;
+      }
+    }
+    run.left -= dt;
+    if (run.left <= 0) {
+      this.failArb('价差归零，这一单没做成');
+      return;
+    }
+    this.placeArbRing(run.to, toR, true);
+    const arrived = dist2(here.x, here.z, run.to.x, run.to.z) < toR * toR;
+    if (arrived && !rideReady(this.vehicle)) {
+      if (this.time > (this.arbRideTold || 0)) {
+        this.arbRideTold = this.time + 3;
+        this.ui.toast('先上车或骑链轮摩托，再平仓');
+      }
+      this.showMarker(run.to, this.arbHud('搬砖 · 先上车', run));
+      return;
+    }
+    if (arrived && rideReady(this.vehicle)) {
+      this.finishArb();
+      return;
+    }
+    this.showMarker(run.to, this.arbHud('搬砖', run));
   }
 }

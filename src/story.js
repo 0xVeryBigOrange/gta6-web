@@ -82,7 +82,7 @@ export const CHAPTERS = [
     title: '第一章 · 橙爪的局',
     kind: 'reach',
     spot: { x: 0, z: 58, r: 7 },
-    objective: '故事 1/12 · 跟着黄线去交易所',
+    objective: '故事 1/13 · 跟着黄线去交易所',
     reward: { usd: 500, rep: 20 },
     intro: [
       { who: '橙爪', text: '大橙子，别在斑马线上发呆。这城里每个人都在喊单。' },
@@ -99,7 +99,7 @@ export const CHAPTERS = [
     title: '第二章 · 汪言造势',
     kind: 'pump',
     spot: { x: 230, z: 214, r: 7 },
-    objective: '故事 2/12 · 到海滩拉盘点，按 E',
+    objective: '故事 2/13 · 到海滩拉盘点，按 E',
     reward: { orng: 1500, rep: 22 },
     intro: [
       { who: '汪言', text: '听见没有？社区需要一个符号。大橙子币今天必须被看见。' },
@@ -118,8 +118,8 @@ export const CHAPTERS = [
     spot: { x: -380, z: 239, r: 16 },
     back: { x: 28, z: -70, r: 8 },
     mid: '码头到了。把车开回老鲸的阁楼。',
-    objective: '故事 3/12 · 开车去码头',
-    backText: '故事 3/12 · 开回老鲸的阁楼',
+    objective: '故事 3/13 · 开车去码头',
+    backText: '故事 3/13 · 开回老鲸的阁楼',
     reward: { usd: 2500, rep: 28 },
     intro: [
       { who: '老鲸', text: '我的冷钱包在码头。你去确认它还在，再开回来。' },
@@ -142,8 +142,8 @@ export const CHAPTERS = [
       { x: 96, z: 58 },
     ],
     wanted: 2,
-    objective: '故事 4/12 · 捡回三袋流动性',
-    backText: '故事 4/12 · 把袋子送回柜姐凯',
+    objective: '故事 4/13 · 捡回三袋流动性',
+    backText: '故事 4/13 · 把袋子送回柜姐凯',
     reward: { btc: 0.008, rep: 32 },
     intro: [
       { who: '柜姐凯', text: '储备证明在做审计。审计期间，那三袋流动性先放在街上了。' },
@@ -161,7 +161,7 @@ export const CHAPTERS = [
     kind: 'escape',
     spot: { x: 0, z: -58, r: 7 },
     wanted: 3,
-    objective: '故事 5/12 · 甩掉星星，再进安全屋',
+    objective: '故事 5/13 · 甩掉星星，再进安全屋',
     reward: { usd: 2000, rep: 34 },
     intro: [
       { who: '格探员', text: '橙氏基金、海滩喊单、街上的袋子。度假笔记已经够厚了。' },
@@ -178,7 +178,7 @@ export const CHAPTERS = [
     title: '第六章 · 零日开门',
     kind: 'fly',
     spot: { x: -380, z: 239, r: 18 },
-    objective: '故事 6/12 · 上码头的飞机或直升机，拉到高处',
+    objective: '故事 6/13 · 上码头的飞机或直升机，拉到高处',
     reward: { sol: 2, rep: 26 },
     intro: [
       { who: '零日', text: '交易所的门我开过一条缝。缝在天上，不在登录页。' },
@@ -199,7 +199,7 @@ export const CHAPTERS = [
       { x: 174, z: -90, r: 8 },
       { x: 174, z: -174, r: 8 },
     ],
-    objective: '故事 7/12 · 穿过橙爪的光环',
+    objective: '故事 7/13 · 穿过橙爪的光环',
     reward: { usd: 1500, rep: 24 },
     intro: [
       { who: '橙爪', text: '正经事做完了？那来点不正经的。三个环，谁先怂谁请饮料。' },
@@ -216,7 +216,7 @@ export const CHAPTERS = [
     title: '终章 · 链还亮着',
     kind: 'finale',
     spot: { x: -400, z: 280, r: 18 },
-    objective: '故事 8/12 · 去港口，再把直升机拉高离开',
+    objective: '故事 8/13 · 去港口，再把直升机拉高离开',
     reward: { usd: 5000, btc: 0.01, rep: 50 },
     intro: [
       { who: '零日', text: '格探员的假日、柜姐的账、老鲸的冷钱包，今晚会在港口对上。' },
@@ -244,7 +244,7 @@ export const CHAPTERS = [
       { x: -14, z: 58 },
     ],
     escape: { x: 0, z: -58, r: 8 },
-    objective: '故事 9/12 · 去东侧路口踩点',
+    objective: '故事 9/13 · 去东侧路口踩点',
     reward: { usd: 8000, btc: 0.012, rep: 55 },
     intro: [
       { who: '柜姐凯', text: '终章的灯还亮着，金库的灯不该亮。审计要进门，门里那三袋得先换个地方。' },
@@ -271,7 +271,7 @@ export const CHAPTERS = [
       { x: 74, z: -116 },
     ],
     escape: { x: 0, z: -58, r: 9 },
-    objective: '故事 10/12 · 去南岸路口踩点',
+    objective: '故事 10/13 · 去南岸路口踩点',
     reward: { usd: 9000, sol: 4, rep: 60 },
     intro: [
       { who: '零日', text: '金库那笔是凯的账。南岸矿场的冷钱包是矿工帮的电费，两台机柜，离线签的。' },
@@ -297,7 +297,7 @@ export const CHAPTERS = [
     limit: 75,
     limitPhone: 100,
     back: { x: 168, z: 214, r: 9, rPhone: 13 },
-    objective: '故事 11/12 · 去欧意夜市门口的金圈',
+    objective: '故事 11/13 · 去欧意夜市门口的金圈',
     reward: { usd: 4500, orng: 800, rep: 40 },
     intro: [
       { who: '汪言', text: '机房的灯暗了，盘还没开。欧意夜市门口有一只钟，站进去它才会敲。' },
@@ -327,7 +327,7 @@ export const CHAPTERS = [
     limit: 80,
     limitPhone: 110,
     drop: { x: 0, z: -58, r: 9, rPhone: 13 },
-    objective: '故事 12/12 · 点亮三处喊单信号',
+    objective: '故事 12/13 · 点亮三处喊单信号',
     reward: { usd: 6000, orng: 1200, rep: 48 },
     intro: [
       { who: '汪言', text: '钟敲过了，社区还在等一枚自己的币。午夜发射，名字就叫剥了。' },
@@ -340,6 +340,34 @@ export const CHAPTERS = [
       { who: '柜姐凯', text: '流动性进了安全屋。对外就说是正常上币。' },
       { who: '格探员', text: '笔记又多一页。午夜的喊单，我听见了。' },
       { who: '你', text: '盘还亮着。下一轮喊单，街上自己会再来。' },
+      { who: '汪言', text: '开盘之后，两家交易所的价差拉开了。夹子帮已经在路口等着。再来海滩找我。' },
+    ],
+  },
+  {
+    id: 'story-arb',
+    giver: 'wang',
+    title: '第十三章 · 跨所套利暗战',
+    kind: 'arb',
+    start: { x: 0, z: 58, r: 8, rPhone: 12, name: '橙子交易所' },
+    end: { x: 72, z: -88, r: 8, rPhone: 12, name: '地下黑池' },
+    hold: 2.6,
+    holdPhone: 2,
+    limit: 62,
+    limitPhone: 84,
+    spread: 9.2,
+    objective: '故事 13/13 · 去橙子交易所提取闪贷凭证',
+    reward: { usd: 7800, rep: 54 },
+    intro: [
+      { who: '汪言', text: '午夜发射刚过，橙子交易所和地下黑池之间撕开一道巨额价差。' },
+      { who: '你', text: '夹子帮不会看着我们搬？' },
+      { who: '汪言', text: '所以先去交易所门口站进圈，提取闪贷套利凭证。窗口一开，MEV 夹子帮就会来抢跑插针。你得开车或骑链轮摩托，在价差归零前冲到黑池平仓。' },
+      { who: '橙爪', text: '凭证要站着提。提出来就上车，别在圈里演讲。' },
+    ],
+    outro: [
+      { who: '汪言', text: '平仓了。截图标题：跨所价差，社区先到。' },
+      { who: '柜姐凯', text: '账上写正常搬砖。对外就说是流动性调度。' },
+      { who: '格探员', text: '笔记又多一页。夹子帮的车，我记下了。' },
+      { who: '你', text: '价差还会再来。交易所门口那盏灯，可以反复接单。' },
     ],
   },
 ];
