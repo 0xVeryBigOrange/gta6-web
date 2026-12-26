@@ -254,7 +254,10 @@ export function buildWorld(scene, assets, quality = 'high') {
   district(-400, -400, 400, 260, surf.concrete, 0xe7e2d8, 8, surf.concreteNor);
   district(390, 0, 320, 340, surf.grass, 0x67a85a, 8);
 
-  const roadMat = repeatMat(surf.asphalt, surf.asphaltNor, 1, 1, 0.92, 0xffffff, lite ? 0.7 : 1.15);
+  const roadMat = repeatMat(
+    surf.asphalt, surf.asphaltNor, 1, 1,
+    surf.asphaltRough ? 1 : 0.92, 0xffffff, lite ? 0.7 : 1.15, surf.asphaltRough || null,
+  );
   root.add(meshFrom(roadMat, (positions, normals, uvs) => {
     for (const seg of roads) pushRibbon(positions, normals, uvs, seg.ax, seg.az, seg.bx, seg.bz, seg.half, 0.03, 3.2);
   }));
@@ -421,32 +424,33 @@ export function buildWorld(scene, assets, quality = 'high') {
       void main() {
         vec3 n = normalize(vNormal);
         vec3 viewDir = normalize(cameraPosition - vPos);
-        float fres = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);
+        float fres = pow(1.0 - max(dot(viewDir, n), 0.0), mix(2.4, 3.4, uLite));
         float wave = sin(vPos.x * 0.11 + uTime * 0.9) * 0.7;
         if (uLite < 0.8) wave += sin(vPos.z * 0.08 - uTime * 0.7) * 0.45;
         wave = clamp(wave, -1.0, 1.0);
-        vec3 dayDeep = vec3(0.01, 0.32, 0.58);
-        vec3 dayShallow = vec3(0.22, 0.86, 0.78);
-        vec3 nightDeep = vec3(0.01, 0.04, 0.10);
-        vec3 nightShallow = vec3(0.04, 0.12, 0.24);
+        vec3 dayDeep = vec3(0.01, 0.28, 0.54);
+        vec3 dayShallow = vec3(0.18, 0.82, 0.76);
+        vec3 nightDeep = vec3(0.01, 0.03, 0.09);
+        vec3 nightShallow = vec3(0.05, 0.14, 0.28);
         vec3 deep = mix(dayDeep, nightDeep, uNight);
         vec3 shallow = mix(dayShallow, nightShallow, uNight);
         vec3 col = mix(deep, shallow, clamp(wave * 0.35 + 0.62, 0.0, 1.0));
         col = mix(col, vec3(1.0, 0.46, 0.12), uDusk * 0.55);
         vec3 sunDir = normalize(uSun);
-        float spec = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), mix(64.0, 36.0, uLite));
-        col += vec3(1.0, 0.97, 0.86) * spec * (0.55 - uNight * 0.4);
-        col += vec3(1.0, 0.62, 0.18) * spec * uDusk * 1.15;
+        float spec = pow(max(dot(reflect(-sunDir, n), viewDir), 0.0), mix(78.0, 40.0, uLite));
+        col += vec3(1.0, 0.97, 0.86) * spec * (0.62 - uNight * 0.46);
+        col += vec3(1.0, 0.62, 0.18) * spec * uDusk * 1.2;
+        vec3 moonDir = normalize(vec3(-0.35, 0.72, 0.28));
+        float moon = pow(max(dot(reflect(-moonDir, n), viewDir), 0.0), mix(48.0, 22.0, uLite));
+        col += vec3(0.62, 0.74, 1.0) * moon * uNight * 0.42;
         float east = step(-180.0, vPos.x);
         float shore = (1.0 - smoothstep(348.0, 460.0, vPos.z)) * east;
         float neon = shore * uNight * (1.0 - uDusk);
-        col = mix(col, vec3(0.96, 0.14, 0.46), neon * 0.82);
-        col += vec3(0.2, 0.85, 1.0) * neon * 0.22;
-        if (uLite < 0.8) {
-          float foam = smoothstep(0.55, 0.92, wave);
-          col += vec3(0.92, 0.98, 0.96) * foam * 0.16 * (1.0 - uNight);
-        }
-        col = mix(col, uHorizon, fres * mix(0.16, 0.08, uLite));
+        col = mix(col, vec3(0.96, 0.14, 0.46), neon * 0.88);
+        col += vec3(0.2, 0.85, 1.0) * neon * 0.28;
+        float foamBand = shore * smoothstep(0.42, 0.9, wave);
+        col += vec3(0.92, 0.98, 0.96) * foamBand * mix(0.2, 0.08, uLite) * (1.0 - uNight * 0.55);
+        col = mix(col, uHorizon, fres * mix(0.28, 0.1, uLite));
         float edge = smoothstep(348.0, 372.0, vPos.z);
         float alpha = mix(0.92, mix(0.22, 0.92, edge), east);
         gl_FragColor = vec4(col, alpha);
@@ -481,7 +485,7 @@ export function buildWorld(scene, assets, quality = 'high') {
 
   const runway = new THREE.Mesh(
     new THREE.PlaneGeometry(340, 22),
-    repeatMat(surf.asphalt, surf.asphaltNor, 18, 2, 0.78, 0xd5d8de, lite ? 0.45 : 0.85),
+    repeatMat(surf.asphalt, surf.asphaltNor, 18, 2, surf.asphaltRough ? 0.92 : 0.78, 0xd5d8de, lite ? 0.45 : 0.85, surf.asphaltRough || null),
   );
   runway.rotation.x = -Math.PI / 2;
   runway.position.set(-400, 0.06, -390);
@@ -1134,8 +1138,8 @@ export function buildWorld(scene, assets, quality = 'high') {
     waterMat,
     blocked,
     slide,
-    setAtmosphere({ night, sun, horizon, dusk = 0 }) {
-      applyNight(night);
+    setAtmosphere({ night, sun, horizon, dusk = 0, neon = 1 }) {
+      applyNight(night, neon);
       waterMat.uniforms.uNight.value = night;
       waterMat.uniforms.uDusk.value = dusk;
       waterMat.uniforms.uSun.value.copy(sun);

@@ -33,10 +33,11 @@ export function trackGlow(mat, base, gain) {
   return mat;
 }
 
-export function applyNight(night) {
+export function applyNight(night, gain = 1) {
   const t = Math.max(0, Math.min(1, night));
+  const scale = Math.max(0.6, Math.min(1.25, gain));
   for (const mat of glowMats) {
-    mat.emissiveIntensity = mat.userData.glowBase + t * mat.userData.glowGain;
+    mat.emissiveIntensity = mat.userData.glowBase + t * mat.userData.glowGain * scale;
   }
 }
 

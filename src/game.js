@@ -68,7 +68,7 @@ import {
   waveSize,
 } from './turf.js';
 import { ACHIEVEMENTS, freshQuests, gameDay, grantProgress, questById, restoreProgress } from './progress.js';
-import { QUALITY_LABEL, TIER_CAPS, readQualityPref, resolveBoot, writeQualityPref } from './quality.js';
+import { QUALITY_LABEL, TIER_CAPS, readDeviceHint, readQualityPref, resolveBoot, writeQualityPref } from './quality.js';
 import { CAST, CHAPTERS, addAccessory, castById, makeNameTag, makeWaveMark, tintActor } from './story.js';
 import { farePay, hailSpot, pickPassenger, readFare, ridingFare, tipLabel } from './fares.js';
 import { LIQ_HOME, pickLiqStart } from './liq.js';
@@ -438,6 +438,7 @@ export class Game {
         shadows: !!this.renderer?.shadowMap?.enabled,
         far: this.camera?.far || 0,
         composer: !!this.useComposer,
+        hint: this.deviceHint || null,
       }),
       raceState: () => ({
         on: !!this.race,
@@ -530,7 +531,8 @@ export class Game {
     const lite = window.innerWidth <= 700 || (window.innerHeight <= 520 && window.innerWidth <= 1100);
     this.phoneBoot = lite;
     this.qualityPref = readQualityPref();
-    const boot = resolveBoot(this.qualityPref, lite);
+    this.deviceHint = readDeviceHint();
+    const boot = resolveBoot(this.qualityPref, lite, this.deviceHint);
     this.tier = boot.tier;
     this.assetPack = boot.assets;
     this.dprCut = 1;
@@ -667,7 +669,7 @@ export class Game {
     if (phone) {
       dprCap = Math.min(dprCap, spec.phoneDpr || 1);
       far = this.tier === 'low' ? 1100 : Math.min(far, 1400);
-      shadow = Math.min(shadow, 1024);
+      shadow = Math.min(shadow, this.tier === 'high' ? 1024 : 256);
     }
     if (far < 1000) far = 1100;
     this.camera.far = far;
@@ -773,7 +775,7 @@ export class Game {
     this.qSamples = [];
     this.dprCut = 1;
     const phone = this.phoneLayout?.() || this.phoneBoot;
-    const tier = next === 'auto' ? resolveBoot('auto', phone).tier : next;
+    const tier = next === 'auto' ? resolveBoot('auto', phone, this.deviceHint).tier : next;
     this.applyTier(tier);
     this.ui.setQualityLabel(next);
     const heavyNow = this.assetPack === 'high';
@@ -2379,7 +2381,8 @@ export class Game {
     this.hemi.color.set(day > 0.2 ? 0xb7dcff : 0x1a2040);
     this.hemi.groundColor.set(day > 0.2 ? 0xc4a574 : 0x1a120c);
     this.scene.environmentIntensity = 0.18 + day * 0.9;
-    this.renderer.toneMappingExposure = (phone ? 1.18 : 1.02) + night * 0.08;
+    const spec = TIER_CAPS[this.tier] || TIER_CAPS.low;
+    this.renderer.toneMappingExposure = spec.exposure + night * (phone ? 0.1 : 0.08);
     this.sun.position.set(focus.x + Math.cos(az) * 80, 12 + Math.max(0.2, elev) * 90, focus.z + Math.sin(az) * 40);
     this.sun.target.position.set(focus.x, 0, focus.z);
     this.sun.shadow.camera.updateProjectionMatrix();
@@ -2394,13 +2397,14 @@ export class Game {
     this.sky.material.uniforms.uHorizon.value.copy(horizon);
     this.sky.material.uniforms.uSun.value.set(Math.cos(az), Math.max(0.02, elev), Math.sin(az) * 0.55);
     this.scene.fog.color.copy(horizon);
-    this.scene.fog.density = 0.00085 + night * 0.0015;
+    this.scene.fog.density = spec.fog + night * (this.tier === 'low' ? 0.0007 : 0.0012);
     const duskAmt = clamp(1 - Math.abs(elev - 0.28) / 0.2, 0, 1);
     this.world?.setAtmosphere?.({
       night,
       dusk: duskAmt,
       sun: this.sky.material.uniforms.uSun.value,
       horizon,
+      neon: spec.neon,
     });
     setCarLamps(night);
     this.syncUnderglow(night);

@@ -93,8 +93,8 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
       next.normalScale = new THREE.Vector2(0.62, 0.62);
     }
     if (/vest/i.test(name)) next.color.multiplyScalar(0.82);
-    next.roughness = /jacket/i.test(name) ? 0.58 : 0.8;
-    next.metalness = /jacket/i.test(name) ? 0.08 : 0.02;
+    next.roughness = /jacket/i.test(name) ? 0.52 : 0.76;
+    next.metalness = /jacket/i.test(name) ? 0.1 : 0.03;
   } else if (/black/i.test(name)) {
     next.color.setHex(outfit.cloth);
     next.color.multiplyScalar(0.45);
@@ -106,7 +106,7 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
     next.roughness = 0.62;
     next.metalness = 0.04;
   }
-  if ('envMapIntensity' in next) next.envMapIntensity = next.map ? 0.28 : 0.4;
+  if ('envMapIntensity' in next) next.envMapIntensity = next.map ? 0.38 : 0.46;
   return next;
 }
 
@@ -425,9 +425,10 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   const folder = `${BASE}textures/${low ? 'lite/' : ''}`;
   const named = (file, colorSpace) => loadSurface(`${folder}${file}`, colorSpace);
   const full = (file, colorSpace) => loadSurface(`${BASE}textures/${file}`, colorSpace);
-  const [road, roadNor, walk, walkNor, walkRough, stucco, stuccoNor, sand, grass, brick, brickNor, cloth, clothNor, denim, glassEmit, glassNor, glassRough] = await Promise.all([
+  const [road, roadNor, roadRough, walk, walkNor, walkRough, stucco, stuccoNor, sand, grass, brick, brickNor, cloth, clothNor, denim, glassEmit, glassNor, glassRough] = await Promise.all([
     named('road.jpg', THREE.SRGBColorSpace),
     low ? null : named('road_nor.jpg', THREE.NoColorSpace),
+    low ? null : named('road_rough.jpg', THREE.NoColorSpace),
     named('walk.jpg', THREE.SRGBColorSpace),
     low ? null : named('walk_nor.jpg', THREE.NoColorSpace),
     low ? null : named('walk_rough.jpg', THREE.NoColorSpace),
@@ -446,6 +447,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   ]);
   let asphalt = road;
   let asphaltNor = roadNor;
+  let asphaltRough = roadRough;
   let concrete = walk;
   let concreteNor = walkNor;
   let plaster = stucco;
@@ -533,7 +535,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     cars,
     boat: null,
     surfaces: {
-      asphalt, asphaltNor, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor,
+      asphalt, asphaltNor, asphaltRough, sand, concrete, concreteNor, grass, plaster, plasterNor, brick, brickNor,
       walkRough, glassEmit, glassNor, glassRough,
     },
     clothMaps,
