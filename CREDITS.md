@@ -19,7 +19,7 @@
 
 Poly Haven，CC0。作者见各资产页。
 
-- 沥青 [asphalt_02](https://polyhaven.com/a/asphalt_02) 1K 漫反射和法线。新路面改用 [asphalt_04](https://polyhaven.com/a/asphalt_04)（Sergej Majboroda 拍摄，Jenelle van Heerden 处理）的色图和法线，压成 JPEG。手机只下 512 色图，不用这张法线。
+- 沥青 [asphalt_02](https://polyhaven.com/a/asphalt_02) 1K 漫反射和法线。新路面改用 [asphalt_04](https://polyhaven.com/a/asphalt_04)（Sergej Majboroda 拍摄，Jenelle van Heerden 处理）的色图、法线和粗糙度，压成 JPEG。粗糙度缩到 768，约 18KB，让干湿路面反光分开。手机只下 512 色图，不用法线和粗糙度。
 - 人行道 [concrete_floor_worn_001](https://polyhaven.com/a/concrete_floor_worn_001) 1K。新的人行道改用 [concrete_pavement](https://polyhaven.com/a/concrete_pavement)，Charlotte Baglioni，色图、法线和粗糙度，各压成 JPEG。手机只下 512 色图。
 - 沙滩 [coast_sand_01](https://polyhaven.com/a/coast_sand_01) 1K。手机用同一张图缩到 512 的副本。
 - 草地 [forrest_ground_01](https://polyhaven.com/a/forrest_ground_01) 1K。手机用同一张图缩到 512 的副本。
@@ -47,5 +47,5 @@ Poly Haven，CC0。作者见各资产页。
 
 ## 项目内制作
 
-- 酒店、公寓、厂房的体块和窗户、霓虹字、车道线、路缘、长椅、红绿灯、水面着色器。
+- 酒店、公寓、厂房的体块和窗户、霓虹字、车道线、路缘、长椅、红绿灯、水面着色器。水面夜里加了月光高光和岸边泡沫，霓虹按画质档位加减，没有新的外部贴图。
 - 摩托、直升机、轻航。链轮摩托仍是项目内的低模：整流罩、轮毂、灯和尾箱都用基础几何，没有新的外部模型，手机不会多下一份车模。空投箱、降落伞、地面光圈、冷钱包机柜和逃跑车标志同样是项目内的基础几何。第十二章的喊单光圈和午夜喊单标记也是项目内的圆环和八面体，没有新的外部模型或贴图。第十三章的闪贷光圈和跨所搬砖标记同样是项目内的圆环和八面体。巨鲸清算车沿用已有的爆仓车，没有新的外部模型。
