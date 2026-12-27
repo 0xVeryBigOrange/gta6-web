@@ -43,6 +43,7 @@ import {
 import { loadSave, writeSave } from './save.js';
 import { angNorm, clamp, dist2, fmtNum, fmtUsd, mulberry32 } from './util.js';
 import { ACTIVITIES, GUIDE, HEIST, MEME, MOTO, dailyFor, levelFromRep, routeOnRoads, sampleRoute } from './citylife.js';
+import { emptyLock, makeLockSeq, readHeistRuns, scoutNeed } from './heist.js';
 import { CRASH_COINS, DROP_SPOTS, PUMP_SPOTS, readShocks, rollShock } from './shocks.js';
 import { formatRaceTime, readRaceBests, stepRacer, trackById } from './racing.js';
 import {
@@ -171,6 +172,7 @@ export class Game {
     this.salvage = null;
     this.arb = null;
     this.arbRuns = 0;
+    this.heistRuns = 0;
     this.arbClock = 0;
     this.arbRideTold = 0;
     this.turf = readTurf(null);
@@ -250,6 +252,7 @@ export class Game {
     };
     this.ui.onToggleSound = () => this.ui.setSoundLabel(this.audio.toggle());
     this.ui.onCycleQuality = () => this.cycleQuality();
+    this.ui.onHeistLock = (index) => this.tapHeistLock(index);
     this.ui.onOpenExchange = () => this.openModal('exchange');
     this.ui.onTrade = (id, side, amount) => this.trade(id, side, amount);
     this.ui.onExTab = (tab) => {
@@ -422,14 +425,22 @@ export class Game {
         orng: this.bal?.ORNG || 0,
       }),
       startMoto: () => this.beginMoto(),
+      startHeist: () => this.debugStartHeist(),
       heistState: () => ({
         on: !!this.heist,
         phase: this.heist?.phase || '',
         hold: this.heist?.hold || 0,
         left: this.heist?.left || 0,
+        scouted: this.heist?.scouted?.length || 0,
+        lockRound: this.heist?.lock?.round || 0,
+        accepting: !!this.heist?.lock?.accepting,
         wanted: this.wanted,
         heists: this.progress?.stats?.heists || 0,
+        runs: this.heistRuns || 0,
       }),
+      scoutHeist: () => this.debugScoutHeist(),
+      solveHeistLock: () => this.debugSolveHeistLock(),
+      tapHeistLock: (i) => this.tapHeistLock(i),
       qualityState: () => ({
         pref: this.qualityPref,
         tier: this.tier,
@@ -1336,16 +1347,23 @@ export class Game {
     if (this.input.pressed('KeyT')) this.sendEmote();
     if (this.input.pressed('KeyY') || this.input.pad.shout) this.shout();
     if (this.input.pressed('KeyG') || this.input.pad.gift) this.tossGift();
-    if (this.input.clicked()) this.input.requestLock();
+    if (this.input.clicked() && this.heist?.phase !== 'crack') this.input.requestLock();
     if (this.input.pressed('KeyH')) this.ui.showHelp();
     if (this.input.pressed('Escape')) return;
     if (this.input.pressed('KeyP') || this.input.pad.pause) this.setMode('pause');
     if (this.input.pressed('KeyM') || this.input.pad.mission) this.openModal('missions');
     if (this.input.pressed('KeyE') || this.input.pad.interact) this.interact();
     if (this.input.pressed('KeyF') || this.input.pad.car) this.toggleVehicle();
-    if (this.input.pressed('Digit1')) this.weapon = 'fist';
-    if (this.input.pressed('Digit2')) this.weapon = 'pistol';
-    if (this.input.pressed('Digit3')) this.weapon = 'rifle';
+    if (this.heist?.phase === 'crack' && this.heist.lock?.accepting) {
+      if (this.input.pressed('Digit1')) this.tapHeistLock(0);
+      if (this.input.pressed('Digit2')) this.tapHeistLock(1);
+      if (this.input.pressed('Digit3')) this.tapHeistLock(2);
+      if (this.input.pressed('Digit4')) this.tapHeistLock(3);
+    } else {
+      if (this.input.pressed('Digit1')) this.weapon = 'fist';
+      if (this.input.pressed('Digit2')) this.weapon = 'pistol';
+      if (this.input.pressed('Digit3')) this.weapon = 'rifle';
+    }
     if (this.input.pressed('KeyR')) this.startReload();
     if (this.input.pressed('Space') && this.vehicle && this.vehicle.kind !== 'heli' && this.vehicle.kind !== 'plane') this.audio.horn();
   }
@@ -3268,7 +3286,15 @@ export class Game {
     this.salvageBest = readSalvageBest(data.salvageBest);
     this.endSalvage('quiet');
     this.arbRuns = readArbRuns(data.arbRuns);
+    this.heistRuns = readHeistRuns(data.heistRuns);
     this.endArb('quiet');
+    this.heist = null;
+    this.hideHeistLock();
+    this.showHeistScout(false);
+    if (this.heistCar) {
+      this.heistCar.mesh.visible = false;
+      this.heistCar.speed = 0;
+    }
     this.turf = readTurf(data.turf);
     this.shocks = readShocks(data.shocks);
     this.customs = readCustoms(data.customs);
@@ -3323,6 +3349,7 @@ export class Game {
       raceBest: this.raceBest || {},
       salvageBest: this.salvageBest || 0,
       arbRuns: this.arbRuns || 0,
+      heistRuns: this.heistRuns || 0,
       turf: {
         owned: [...(this.turf?.owned || [])],
         taken: this.turf?.taken || 0,
@@ -3474,6 +3501,17 @@ export class Game {
     this.heistRing.position.set(HEIST.x, 0.22, HEIST.z);
     this.heistRing.visible = false;
     this.scene.add(this.heistRing);
+    this.heistScoutRings = HEIST.scout.map((spot) => {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(2.4, 0.12, 6, 20),
+        new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0xc48a12, emissiveIntensity: 0.7, roughness: 0.4 }),
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(spot.x, 0.2, spot.z);
+      ring.visible = false;
+      this.scene.add(ring);
+      return ring;
+    });
     this.motoRing = new THREE.Mesh(
       new THREE.TorusGeometry(8, 0.16, 6, 24),
       new THREE.MeshStandardMaterial({ color: 0xff8a1e, emissive: 0xff4f16, emissiveIntensity: 0.85, roughness: 0.4 }),
@@ -5210,6 +5248,7 @@ export class Game {
     if (this.war || this.raid) return;
     if (this.mission) return;
     if (this.arb) return;
+    if (this.heist) return;
     if (this.guideStep < GUIDE.length) {
       const step = GUIDE[this.guideStep];
       let done = false;
@@ -5614,7 +5653,10 @@ export class Game {
       ctx.fill();
     }
     if (this.heist) {
-      const spot = this.heist.phase === 'run' ? HEIST.drop : HEIST;
+      const nextScout = this.heist.phase === 'scout'
+        ? HEIST.scout.find((spot) => !this.heist.scouted.includes(spot.id))
+        : null;
+      const spot = this.heist.phase === 'run' ? HEIST.drop : (nextScout || HEIST);
       ctx.fillStyle = '#f0c14a';
       ctx.beginPath();
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
@@ -5788,7 +5830,16 @@ export class Game {
     this.salvageBest = 0;
     this.endSalvage('quiet');
     this.arbRuns = 0;
+    this.heistRuns = 0;
+    this.heistClock = 0;
     this.endArb('quiet');
+    this.heist = null;
+    this.hideHeistLock();
+    this.showHeistScout(false);
+    if (this.heistCar) {
+      this.heistCar.mesh.visible = false;
+      this.heistCar.speed = 0;
+    }
     this.turf = readTurf(null);
     this.shocks = readShocks(null);
     this.endShock('quiet');
@@ -7429,12 +7480,93 @@ export class Game {
     this.beginHeist();
   }
 
-  beginHeist() {
-    if (this.heist) {
-      this.ui.toast(this.heist.phase === 'run' ? '赃车还没交回去' : '多签还没破完');
+  hideHeistLock() {
+    this.ui.setHeistLock?.(null);
+  }
+
+  showHeistScout(on) {
+    (this.heistScoutRings || []).forEach((ring, i) => {
+      const spot = HEIST.scout[i];
+      ring.visible = !!on && !!this.heist && !this.heist.scouted.includes(spot.id);
+    });
+  }
+
+  debugScoutHeist() {
+    if (!this.heist || this.heist.phase !== 'scout') return false;
+    HEIST.scout.forEach((spot) => {
+      if (!this.heist.scouted.includes(spot.id)) this.heist.scouted.push(spot.id);
+    });
+    this.heist.phase = 'crack';
+    this.heist.lock = emptyLock(this.phoneLayout());
+    this.showHeistScout(false);
+    return true;
+  }
+
+  debugSolveHeistLock() {
+    if (!this.heist || this.heist.phase !== 'crack' || !this.heist.lock) return false;
+    this.heist.lock.accepting = true;
+    this.heist.lock.seq.forEach((pad) => this.tapHeistLock(pad));
+    while (this.heist?.phase === 'crack' && this.heist.lock) {
+      this.heist.lock.accepting = true;
+      const seq = this.heist.lock.seq.slice();
+      seq.forEach((pad) => this.tapHeistLock(pad));
+      if (this.heist?.phase !== 'crack') break;
+      if (this.heist.lock.round >= this.heist.lock.rounds.length) break;
+    }
+    return this.heist?.phase === 'run';
+  }
+
+  tapHeistLock(index) {
+    const lock = this.heist?.lock;
+    if (!lock || this.heist.phase !== 'crack' || !lock.accepting) return false;
+    const pad = Number(index);
+    if (!Number.isInteger(pad) || pad < 0 || pad > 3) return false;
+    lock.flash = pad;
+    lock.flashLeft = 0.16;
+    if (lock.seq[lock.step] !== pad) {
+      lock.misses += 1;
+      lock.accepting = false;
+      lock.show = 0;
+      lock.step = 0;
+      lock.wait = 0.55;
+      lock.flash = -1;
+      if (lock.misses >= HEIST.missMax) {
+        this.failHeist('多签锁死了，这一票不算');
+        return false;
+      }
+      this.ui.toast(`顺序错了，还剩 ${HEIST.missMax - lock.misses} 次`);
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed) {
+    lock.step += 1;
+    if (lock.step < lock.seq.length) return true;
+    lock.round += 1;
+    if (lock.round >= lock.rounds.length) {
+      this.armHeistCar();
+      this.addWanted(HEIST.stars, '冷柜所警报');
+      this.heist.phase = 'run';
+      this.heist.left = this.phoneLayout() ? HEIST.escapePhone : HEIST.escape;
+      this.heist.lock = null;
+      this.hideHeistLock();
+      this.objectiveSig = '';
+      this.ui.toast('多签开了。上那辆黄车，开回橙子安全屋');
+      return true;
+    }
+    lock.seq = makeLockSeq(lock.rounds[lock.round]);
+    lock.step = 0;
+    lock.show = 0;
+    lock.accepting = false;
+    lock.wait = 0.5;
+    lock.flash = -1;
+    this.ui.toast(`第 ${lock.round + 1} 轮，看灯`);
+    return true;
+  }
+
+  beginHeist() {
+    if (this.heist) {
+      this.ui.toast(this.heist.phase === 'run' ? '赃车还没交回去' : '这票还没做完');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.salvage || this.moto || this.meme || this.arb) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7450,10 +7582,10 @@ export class Game {
       this.ui.toast('下车再进金库');
       return false;
     }
-    this.heist = { phase: 'crack', hold: 0, left: 0 };
+    this.heist = { phase: 'scout', scouted: [], hold: 0, left: 0, lock: null };
     this.objectiveSig = '';
     this.audio.resume();
-    this.ui.toast('站在金圈里破解多签。走开就暂停');
+    this.ui.toast('先踩三个点：摄像头、后门巷、黄车停靠');
     return true;
   }
 
@@ -7498,15 +7630,19 @@ export class Game {
       car.z = -500;
     }
     if (this.heistRing) this.heistRing.visible = false;
+    this.showHeistScout(false);
+    this.hideHeistLock();
     this.wanted = 0;
     this.usd += HEIST.prize;
     this.bal.ORNG += HEIST.orng;
     this.rep += 18;
+    this.heistRuns = (this.heistRuns || 0) + 1;
     this.walletSig = '';
     this.objectiveSig = '';
     this.audio.success();
-    this.ui.toast(`赃款交了，+${fmtUsd(HEIST.prize)}，+${HEIST.orng} ORNG`);
+    this.ui.toast(`分赃完成，+${fmtUsd(HEIST.prize)}，+${HEIST.orng} ORNG · 第 ${this.heistRuns} 票`);
     this.noteTrack('heist', 1);
+    this.save();
   }
 
   failHeist(reason) {
@@ -7522,47 +7658,112 @@ export class Game {
       car.z = -500;
     }
     if (this.heistRing) this.heistRing.visible = false;
+    this.showHeistScout(false);
+    this.hideHeistLock();
     this.objectiveSig = '';
     this.audio.fail();
     if (reason) this.ui.toast(reason);
   }
 
+  tickHeistLock(dt, inside) {
+    const lock = this.heist?.lock;
+    if (!lock) {
+      this.hideHeistLock();
+      return;
+    }
+    if (lock.flashLeft > 0) {
+      lock.flashLeft -= dt;
+      if (lock.flashLeft <= 0 && lock.accepting) lock.flash = -1;
+    }
+    if (!inside) {
+      this.ui.setHeistLock({
+        msg: '回到金圈再破解',
+        flash: -1,
+        accepting: false,
+      });
+      return;
+    }
+    if (!lock.accepting) {
+      lock.wait -= dt;
+      if (lock.wait <= 0) {
+        if (lock.flash >= 0) {
+          lock.flash = -1;
+          lock.wait = 0.16;
+        } else if (lock.show < lock.seq.length) {
+          lock.flash = lock.seq[lock.show];
+          lock.show += 1;
+          lock.wait = this.phoneLayout() ? 0.48 : 0.4;
+        } else {
+          lock.accepting = true;
+          lock.step = 0;
+          lock.flash = -1;
+        }
+      }
+    }
+    const left = HEIST.missMax - lock.misses;
+    this.ui.setHeistLock({
+      msg: lock.accepting
+        ? `第 ${lock.round + 1}/${lock.rounds.length} 轮 · 按灯的顺序 · 还可错 ${left} 次`
+        : `第 ${lock.round + 1}/${lock.rounds.length} 轮 · 看灯`,
+      flash: lock.flash,
+      accepting: lock.accepting,
+    });
+  }
+
   tickHeist(dt) {
     if (!this.heist) {
       if (this.heistRing) this.heistRing.visible = false;
+      this.showHeistScout(false);
+      this.hideHeistLock();
       return;
     }
     const phone = this.phoneLayout();
     const run = this.heist;
+    if (run.phase === 'scout') {
+      const here = this.focus();
+      const need = scoutNeed(phone);
+      HEIST.scout.forEach((spot) => {
+        if (run.scouted.includes(spot.id)) return;
+        if (!this.vehicle && dist2(here.x, here.z, spot.x, spot.z) <= need * need) {
+          run.scouted.push(spot.id);
+          this.ui.toast(`踩到了${spot.name} · ${run.scouted.length}/${HEIST.scout.length}`);
+        }
+      });
+      this.showHeistScout(true);
+      if (this.heistRing) this.heistRing.visible = false;
+      this.hideHeistLock();
+      if (run.scouted.length >= HEIST.scout.length) {
+        run.phase = 'crack';
+        run.lock = emptyLock(phone);
+        this.showHeistScout(false);
+        this.objectiveSig = '';
+        this.ui.toast('踩点完了。站进金圈，看灯再按同样顺序');
+        return;
+      }
+      const next = HEIST.scout.find((spot) => !run.scouted.includes(spot.id)) || HEIST.scout[0];
+      this.showMarker(next, this.vehicle ? `先下车再踩点 · ${run.scouted.length}/${HEIST.scout.length}` : `踩点 ${next.name} · ${run.scouted.length}/${HEIST.scout.length}`);
+      return;
+    }
     if (run.phase === 'crack') {
       const radius = phone ? HEIST.rPhone : HEIST.r;
       const here = this.focus();
-      const inside = dist2(here.x, here.z, HEIST.x, HEIST.z) <= radius * radius;
-      if (inside && !this.vehicle) run.hold += dt;
-      const need = phone ? HEIST.crackPhone : HEIST.crack;
+      const inside = dist2(here.x, here.z, HEIST.x, HEIST.z) <= radius * radius && !this.vehicle;
       if (this.heistRing) {
         this.heistRing.visible = true;
         this.heistRing.scale.setScalar(radius / 6);
       }
-      if (run.hold >= need) {
-        this.armHeistCar();
-        this.addWanted(HEIST.stars, '冷柜所警报');
-        run.phase = 'run';
-        run.left = phone ? HEIST.escapePhone : HEIST.escape;
-        this.objectiveSig = '';
-        this.ui.toast('多签开了。上那辆黄车，开回橙子安全屋');
-        return;
-      }
-      const secs = Math.ceil(need - run.hold);
+      this.showHeistScout(false);
+      this.tickHeistLock(dt, inside);
       const text = this.vehicle
-        ? '破解多签 · 先下车，计时暂停'
+        ? '破解多签 · 先下车'
         : inside
-          ? `破解多签 · 还剩 ${secs}s`
-          : `破解多签 · 回到金圈，计时暂停 · ${secs}s`;
+          ? `破解多签 · 第 ${(run.lock?.round || 0) + 1} 轮`
+          : '破解多签 · 回到金圈，破解暂停';
       this.showMarker({ x: HEIST.x, z: HEIST.z }, text);
       return;
     }
     if (this.heistRing) this.heistRing.visible = false;
+    this.hideHeistLock();
     run.left -= dt;
     if (run.left <= 0) {
       this.failHeist('超时了，这一票不算');

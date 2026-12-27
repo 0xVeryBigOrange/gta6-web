@@ -53,6 +53,12 @@ export const HEIST = {
   prize: 2200,
   orng: 240,
   stars: 3,
+  missMax: 3,
+  scout: [
+    { id: 'cam', name: '侧门摄像头', x: 24, z: -104 },
+    { id: 'alley', name: '后门巷', x: 36, z: -124 },
+    { id: 'dock', name: '黄车停靠', x: 42, z: -116 },
+  ],
 };
 
 export const ACTIVITIES = [
