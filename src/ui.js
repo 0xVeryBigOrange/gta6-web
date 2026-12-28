@@ -154,7 +154,7 @@ export function createUI(root) {
           <li>南边高速的绿标是归零高速。开车或骑摩托按 E 发车，跟着黄环来回一趟，和对手比名次。赢了有现金和大橙子币。手机上的检查点更大。</li>
           <li>安全屋东南的绿标是链上改装车库。开车开进去或走近，按 E 或互动键，可以喷币圈涂装、点亮霓虹底盘灯，也能升级引擎、氮气和护板。买过的涂装和灯可以来回换。</li>
         </ul>
-        <p class="fine">打开菜单时城市时间会暂停。游客进度留在本地。登录后，净值、声望和故事章节会同步到排行榜。每日三单按新加坡时间零点刷新，成就记在同一份存档里。</p>
+        <p class="fine">打开菜单时城市时间会暂停。游客进度留在本地。登录后，净值、声望和故事章节会同步到排行榜。打开排行榜会先出面板，名单到了再填上。每日三单按新加坡时间零点刷新，成就记在同一份存档里。</p>
         <button class="primary" id="btn-help-close" type="button">知道了</button>
       </div>
     </div>
@@ -1019,7 +1019,7 @@ export function createUI(root) {
     },
     showBoard(model) {
       $('#board').classList.add('on');
-      $('#board-msg').textContent = model.error || '';
+      $('#board-msg').textContent = model.error || (model.loading ? '正在读取排行榜…' : '');
       $('#board').querySelectorAll('[data-tab]').forEach((btn) => {
         btn.classList.toggle('on', btn.dataset.tab === model.tab);
       });
@@ -1028,7 +1028,9 @@ export function createUI(root) {
       if (!model.rows?.length) {
         const empty = document.createElement('p');
         empty.className = 'fine';
-        empty.textContent = '还没有人上榜。登录后出去跑一圈就会出现。';
+        empty.textContent = model.loading
+          ? '正在读取排行榜…'
+          : (model.error || '还没有人上榜。登录后出去跑一圈就会出现。');
         list.appendChild(empty);
       } else {
         model.rows.forEach((row, index) => {

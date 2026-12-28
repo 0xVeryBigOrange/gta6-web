@@ -450,6 +450,10 @@ export class Game {
         far: this.camera?.far || 0,
         composer: !!this.useComposer,
         hint: this.deviceHint || null,
+        bootMs: this.bootMs || 0,
+        calls: this.renderer?.info?.render?.calls || 0,
+        triangles: this.renderer?.info?.render?.triangles || 0,
+        fps: this.fps || 0,
       }),
       raceState: () => ({
         on: !!this.race,
@@ -517,6 +521,9 @@ export class Game {
     this.spawnCast();
     this.ready = true;
     this.bootMs = Math.round(performance.now() - this.bootAt);
+    this.boardCache = {};
+    this.boardToken = 0;
+    this.miniAt = 0;
     const rows = performance.getEntriesByType('resource');
     this.bootSnap = {
       req: rows.length,
@@ -536,6 +543,7 @@ export class Game {
     this.last = performance.now();
     this.loop();
     this.bindAccount();
+    this.prefetchBoard();
   }
 
   setupThree() {
@@ -679,10 +687,10 @@ export class Game {
     let shadow = spec.shadow;
     if (phone) {
       dprCap = Math.min(dprCap, spec.phoneDpr || 1);
-      far = this.tier === 'low' ? 1100 : Math.min(far, 1400);
+      far = this.tier === 'high' ? Math.min(far, 1400) : spec.far;
       shadow = Math.min(shadow, this.tier === 'high' ? 1024 : 256);
     }
-    if (far < 1000) far = 1100;
+    if (far < 900) far = 900;
     this.camera.far = far;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -2450,7 +2458,11 @@ export class Game {
     const speed = this.vehicle ? Math.abs(this.vehicle.speed) : 0;
     const extra = this.vehicle?.kind === 'plane' || this.vehicle?.kind === 'heli' ? ` · ${Math.round(this.vehicle.y)} m` : '';
     this.ui.setSpeed(this.vehicle ? `${Math.round(speed * 3.6)} km/h${extra}` : '');
-    this.drawMinimap();
+    this.miniAt = (this.miniAt || 0) + dt;
+    if (!this.phoneLayout() || this.miniAt >= 0.12) {
+      this.miniAt = 0;
+      this.drawMinimap();
+    }
     this.headlineTimer += dt;
     if (this.headlineTimer > 14) {
       this.headlineTimer = 0;
@@ -3311,6 +3323,7 @@ export class Game {
     this.refreshFlags();
     this.race = null;
     this.progress = restoreProgress(data);
+    this.progress.stats.heists = Math.max(this.progress.stats.heists || 0, this.heistRuns || 0);
     this.legacyAchievements = !Object.prototype.hasOwnProperty.call(data, 'achievements');
     this.player.hp = data.hp ?? 100;
     this.player.armor = data.armor ?? 0;
@@ -6059,32 +6072,76 @@ export class Game {
     if (!result.error) this.scoreFloor = row;
   }
 
+  async prefetchBoard() {
+    try {
+      const { fetchBoard } = await this.ensureCloud();
+      const result = await fetchBoard('net_worth');
+      if (!result.error) {
+        this.boardCache = this.boardCache || {};
+        this.boardCache.net_worth = { rows: result.rows || [], rank: null };
+      }
+    } catch {
+      /* board stays on-demand */
+    }
+  }
+
   async openBoard(tab = 'net_worth') {
     this.boardReturn = this.mode === 'title' || this.mode === 'pause' ? this.mode : 'play';
     this.mode = 'board';
     this.input.exitLock();
-    const { fetchBoard, fetchRank } = await this.ensureCloud();
-    const result = await fetchBoard(tab);
-    let rank = null;
-    if (this.profile && !this.asGuest) {
-      const mine = (result.rows || []).findIndex((row) => row.nickname === this.profile.nickname);
-      if (mine >= 0) rank = mine + 1;
-      else {
-        const value = tab === 'reputation' ? this.rep : tab === 'level' ? this.level() : this.netWorth();
-        const placed = await fetchRank(tab, value);
-        rank = placed.rank;
-      }
-    }
+    const token = (this.boardToken || 0) + 1;
+    this.boardToken = token;
+    const cached = this.boardCache?.[tab];
     this.ui.showBoard({
       tab,
-      rows: result.rows || [],
-      error: result.error || '',
+      rows: cached?.rows || [],
+      error: '',
+      loading: !cached?.rows?.length,
       me: this.profile?.nickname || '',
-      rank,
+      rank: cached?.rank || null,
     });
+    try {
+      const { fetchBoard, fetchRank } = await this.ensureCloud();
+      let result = await fetchBoard(tab);
+      if (result.error) result = await fetchBoard(tab);
+      let rank = cached?.rank || null;
+      if (this.profile && !this.asGuest) {
+        const mine = (result.rows || []).findIndex((row) => row.nickname === this.profile.nickname);
+        if (mine >= 0) rank = mine + 1;
+        else {
+          const value = tab === 'reputation' ? this.rep : tab === 'level' ? this.level() : this.netWorth();
+          const placed = await fetchRank(tab, value);
+          rank = placed.rank;
+        }
+      }
+      if (token !== this.boardToken || this.mode !== 'board') return;
+      if (!result.error) {
+        this.boardCache = this.boardCache || {};
+        this.boardCache[tab] = { rows: result.rows || [], rank };
+      }
+      this.ui.showBoard({
+        tab,
+        rows: result.rows || cached?.rows || [],
+        error: result.error || '',
+        loading: false,
+        me: this.profile?.nickname || '',
+        rank,
+      });
+    } catch {
+      if (token !== this.boardToken || this.mode !== 'board') return;
+      this.ui.showBoard({
+        tab,
+        rows: cached?.rows || [],
+        error: '排行榜暂时读不到，稍后再试',
+        loading: false,
+        me: this.profile?.nickname || '',
+        rank: cached?.rank || null,
+      });
+    }
   }
 
   closeBoard() {
+    this.boardToken = (this.boardToken || 0) + 1;
     this.ui.hideBoard();
     const back = this.boardReturn || 'play';
     this.boardReturn = 'play';
