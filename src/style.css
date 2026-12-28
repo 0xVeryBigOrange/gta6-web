@@ -432,6 +432,8 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   font-size: 12px;
 }
 
+html.phone .panel { backdrop-filter: none; }
+html.phone #ticker .track { animation: none; padding-left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 html.phone #hud.on { z-index: 4; }
 html.phone #touch.on { z-index: 3; }
 html.phone .overlay { z-index: 8; }
@@ -839,20 +841,21 @@ html.phone:not(.portrait) #lookpad {
 html.phone #btn-board,
 html.phone #btn-journal {
   top: auto;
-  left: calc(112px + var(--sal));
-  bottom: calc(58px + var(--sab));
-  min-width: 44px;
-  min-height: 44px;
-  padding: 8px 12px;
+  left: calc(108px + var(--sal));
+  bottom: calc(64px + var(--sab));
+  min-width: 48px;
+  min-height: 48px;
+  padding: 10px 12px;
+  z-index: 6;
 }
 html.phone #btn-journal {
-  left: calc(168px + var(--sal));
+  left: calc(164px + var(--sal));
 }
 html.phone #who {
   top: auto;
-  left: calc(112px + var(--sal));
-  bottom: calc(16px + var(--sab));
-  max-width: 42vw;
+  left: calc(108px + var(--sal));
+  bottom: calc(12px + var(--sab));
+  max-width: 38vw;
   padding: 4px 8px;
   font-size: 11px;
 }

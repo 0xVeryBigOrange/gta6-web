@@ -52,6 +52,6 @@ export function resolveBoot(pref, phone, hint) {
 
 export const TIER_CAPS = {
   high: { dpr: 1.35, phoneDpr: 1.1, far: 2200, shadow: 2048, shadows: true, fog: 0.00105, exposure: 1.02, span: 70, bloom: 0.34, city: 520, props: 240, detail: 340, cars: 200, neon: 1.12 },
-  mid: { dpr: 1, phoneDpr: 1, far: 1400, shadow: 512, shadows: true, fog: 0.0014, exposure: 1.08, span: 52, bloom: 0, city: 360, props: 160, detail: 150, cars: 110, neon: 1 },
-  low: { dpr: 1, phoneDpr: 0.9, far: 1100, shadow: 256, shadows: false, fog: 0.00185, exposure: 1.16, span: 42, bloom: 0, city: 260, props: 110, detail: 78, cars: 64, neon: 0.84 },
+  mid: { dpr: 1, phoneDpr: 0.95, far: 1200, shadow: 512, shadows: true, fog: 0.0015, exposure: 1.08, span: 48, bloom: 0, city: 320, props: 140, detail: 130, cars: 96, neon: 1 },
+  low: { dpr: 1, phoneDpr: 0.85, far: 980, shadow: 256, shadows: false, fog: 0.00195, exposure: 1.16, span: 38, bloom: 0, city: 220, props: 90, detail: 64, cars: 52, neon: 0.8 },
 };

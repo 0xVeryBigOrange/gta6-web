@@ -30,6 +30,7 @@ export const QUEST_POOL = [
   { id: 'tune', name: '在改装车库改一次车', need: 1, reward: 700, track: 'tune' },
   { id: 'glow', name: '点亮一次霓虹底盘灯', need: 1, reward: 650, track: 'glow' },
   { id: 'salvage', name: '完成一次公海空投打捞', need: 1, reward: 1000, track: 'salvage' },
+  { id: 'arb', name: '做成一次跨所闪贷搬砖', need: 1, reward: 1000, track: 'arb' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -77,6 +78,8 @@ export const ACHIEVEMENTS = [
   { id: 'glow', name: '底盘会发光', desc: '给车点亮一圈霓虹底盘灯', stat: 'glows', need: 1, reward: 450 },
   { id: 'whale_sea', name: '公海鲸鱼', desc: '开离岸快艇打捞完一轮公海空投', stat: 'salvages', need: 1, reward: 900 },
   { id: 'spread', name: '跨所平仓', desc: '完成跨所套利暗战，或做成一次闪贷搬砖', stat: 'arbs', need: 1, reward: 1000 },
+  { id: 'thirteen', name: '十三章走完', desc: '完成全部十三章主线', stat: 'chapters', need: 13, reward: 2200 },
+  { id: 'heist_three', name: '金库常客', desc: '做成三次冷柜所金库抢劫', stat: 'heists', need: 3, reward: 1400 },
 ];
 
 const TRACK_STAT = {
