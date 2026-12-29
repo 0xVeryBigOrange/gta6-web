@@ -31,6 +31,8 @@ export const QUEST_POOL = [
   { id: 'glow', name: '点亮一次霓虹底盘灯', need: 1, reward: 650, track: 'glow' },
   { id: 'salvage', name: '完成一次公海空投打捞', need: 1, reward: 1000, track: 'salvage' },
   { id: 'arb', name: '做成一次跨所闪贷搬砖', need: 1, reward: 1000, track: 'arb' },
+  { id: 'liqrace', name: '跑完一圈清算赛道', need: 1, reward: 1000, track: 'liqRace' },
+  { id: 'gas', name: '跑完一趟 Gas War 冲刺', need: 1, reward: 950, track: 'gasRace' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -80,6 +82,8 @@ export const ACHIEVEMENTS = [
   { id: 'spread', name: '跨所平仓', desc: '完成跨所套利暗战，或做成一次闪贷搬砖', stat: 'arbs', need: 1, reward: 1000 },
   { id: 'thirteen', name: '十三章走完', desc: '完成全部十三章主线', stat: 'chapters', need: 13, reward: 2200 },
   { id: 'heist_three', name: '金库常客', desc: '做成三次冷柜所金库抢劫', stat: 'heists', need: 3, reward: 1400 },
+  { id: 'liqrace', name: '清算冲线', desc: '跑完西区清算赛道并拿到名次', stat: 'liqRaces', need: 1, reward: 800 },
+  { id: 'gaswar', name: 'Gas 开战', desc: '跑完北街 Gas War 冲刺并拿到名次', stat: 'gasRaces', need: 1, reward: 800 },
 ];
 
 const TRACK_STAT = {
@@ -124,6 +128,8 @@ const TRACK_STAT = {
   salvage: 'salvages',
   arb: 'arbs',
   arbStory: 'arbStories',
+  liqRace: 'liqRaces',
+  gasRace: 'gasRaces',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -174,6 +180,8 @@ export function emptyStats() {
     salvages: 0,
     arbs: 0,
     arbStories: 0,
+    liqRaces: 0,
+    gasRaces: 0,
   };
 }
 
