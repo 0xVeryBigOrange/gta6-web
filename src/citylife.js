@@ -68,6 +68,8 @@ export const ACTIVITIES = [
   { id: 'race-beach', kind: 'race', track: 'beach', name: '地下赛 · 海滩折返', x: -150, z: 196, r: 9 },
   { id: 'race-chain', kind: 'race', track: 'chain', name: '链上竞速', x: 0, z: 74, r: 7 },
   { id: 'race-zero', kind: 'race', track: 'zero', name: '归零高速', x: -400, z: -250, r: 11, rPhone: 16 },
+  { id: 'race-liq', kind: 'race', track: 'liqrace', name: '清算赛道', x: -116, z: 58, r: 9, rPhone: 13 },
+  { id: 'race-gas', kind: 'race', track: 'gas', name: 'Gas War 冲刺', x: -174, z: 116, r: 9, rPhone: 13 },
   { id: 'taxi', kind: 'taxi', name: '夜班出租', x: -28, z: 34, r: 4.5, drop: { x: 120, z: 214 } },
   { id: 'stunt', kind: 'stunt', name: '高速特技门', x: 240, z: -250, r: 10 },
   { id: 'guns', kind: 'guns', name: '武器店', x: 112, z: 52, r: 4.2 },

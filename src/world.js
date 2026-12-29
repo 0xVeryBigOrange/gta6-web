@@ -935,6 +935,8 @@ export function buildWorld(scene, assets, quality = 'high') {
   putSign('ORNG', '海滩', 200, 230, Math.PI, 6, 7);
   putSign('地下赛', '霓虹环线', 116, 14, 0, 5.2, 6.2);
   putSign('海滩赛', '折返', -150, 210, Math.PI, 5.2, 6.2);
+  putSign('清算赛道', '西区一圈', -116, 72, Math.PI, 5.2, 6.2);
+  putSign('Gas War', '北街冲刺', -174, 130, Math.PI, 5.2, 6.2);
 
   const bladeCanvas = (text) => {
     const canvas = document.createElement('canvas');

@@ -461,7 +461,10 @@ export class Game {
         phase: this.race?.phase || '',
         gate: this.race?.gate ?? -1,
         best: this.raceBest?.chain || 0,
+        bests: { ...(this.raceBest || {}) },
         chains: this.progress?.stats?.chains || 0,
+        liqRaces: this.progress?.stats?.liqRaces || 0,
+        gasRaces: this.progress?.stats?.gasRaces || 0,
       }),
       seedState: () => ({
         on: !!this.seed,
@@ -2491,13 +2494,13 @@ export class Game {
     if (customsLine) bits.push(customsLine);
     if (!this.race) {
       const focus = this.focus();
-      const meet = ACTIVITIES.find((job) => job.kind === 'race' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
+      const meet = ACTIVITIES.find((job) => job.kind === 'race' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
       if (meet) {
-        const best = meet.track === 'chain' ? this.raceBest?.chain : 0;
-        const extra = meet.track === 'chain'
-          ? (best ? ` · 最佳 ${formatRaceTime(best)}` : ' · 计时一圈，只跟自己比')
-          : '';
-        bits.push(`按 E 或互动键发车 · ${meet.name}${extra}`);
+        const best = this.raceBest?.[meet.track] || 0;
+        const extra = best
+          ? ` · 最佳 ${formatRaceTime(best)}`
+          : (meet.track === 'chain' ? ' · 计时一圈，只跟自己比' : '');
+        bits.push(`${this.phoneLayout() ? '按互动发车' : '按 E 或互动键发车'} · ${meet.name}${extra}`);
       }
       const photo = ACTIVITIES.find((job) => job.kind === 'photo' && dist2(focus.x, focus.z, job.x, job.z) < job.r * job.r);
       if (photo) bits.push('按 E 拍一张街景');
@@ -3489,6 +3492,8 @@ export class Game {
       const raceMark = job.kind === 'race';
       const chainMark = job.track === 'chain';
       const zeroMark = job.track === 'zero';
+      const liqRaceMark = job.track === 'liqrace';
+      const gasMark = job.track === 'gas';
       const heistMark = job.kind === 'heist';
       const motoMark = job.kind === 'moto';
       const memeMark = job.kind === 'meme';
@@ -3497,8 +3502,8 @@ export class Game {
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: arbMark ? 0x7dffa6 : salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: arbMark ? 0x2ea85a : salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: arbMark ? 0x7dffa6 : salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : liqRaceMark ? 0xff5d7a : gasMark ? 0x3df0ff : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: arbMark ? 0x2ea85a : salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : liqRaceMark ? 0xc42848 : gasMark ? 0x1490aa : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -5207,6 +5212,8 @@ export class Game {
     if (track.solo) this.noteTrack('chain', 1);
     else if (place === 1) this.noteTrack('raceWin', 1);
     if (track.id === 'zero') this.noteTrack('zero', 1);
+    if (track.id === 'liqrace') this.noteTrack('liqRace', 1);
+    if (track.id === 'gas') this.noteTrack('gasRace', 1);
     if (rounded <= track.target) this.noteTrack('hotlap', 1);
   }
 
@@ -5640,7 +5647,7 @@ export class Game {
     }
     for (const job of ACTIVITIES) {
       if (job.kind !== 'race') continue;
-      ctx.fillStyle = job.track === 'chain' ? '#ffd15a' : job.track === 'zero' ? '#7dffa6' : '#ff4fa3';
+      ctx.fillStyle = job.track === 'chain' ? '#ffd15a' : job.track === 'zero' ? '#7dffa6' : job.track === 'liqrace' ? '#ff5d7a' : job.track === 'gas' ? '#3df0ff' : '#ff4fa3';
       ctx.beginPath();
       ctx.arc(toX(job.x), toY(job.z), job.track === 'chain' ? 6 : 5, 0, Math.PI * 2);
       ctx.fill();
