@@ -173,6 +173,52 @@ function paintRoof(anisotropy) {
   return tex;
 }
 
+/** Cheap window grid for distant building boxes. Light walls take the district tint. */
+export function proxyFacadeMaps(aniso = 2) {
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f3eee6';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = 'rgba(90, 72, 64, 0.28)';
+  ctx.fillRect(0, 0, 8, h);
+  ctx.fillRect(w - 8, 0, 8, h);
+  const emit = document.createElement('canvas');
+  emit.width = w;
+  emit.height = h;
+  const eg = emit.getContext('2d');
+  eg.fillStyle = '#000';
+  eg.fillRect(0, 0, w, h);
+  const floors = 8;
+  const fh = h / floors;
+  for (let f = 0; f < floors; f += 1) {
+    const y = f * fh;
+    ctx.fillStyle = 'rgba(120, 96, 84, 0.35)';
+    ctx.fillRect(0, y, w, 3);
+    for (let k = 0; k < 4; k += 1) {
+      const x = 12 + k * 28;
+      const wy = y + 8;
+      const ww = 20;
+      const wh = fh - 14;
+      ctx.fillStyle = '#2a3c4c';
+      ctx.fillRect(x, wy, ww, wh);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x + 2, wy + 2, 4, wh - 5);
+      if ((f * 3 + k) % 4 !== 0) {
+        eg.fillStyle = (f + k) % 2 ? '#ffd2a0' : '#9be7ff';
+        eg.fillRect(x + 2, wy + 2, ww - 4, wh - 4);
+      }
+    }
+  }
+  return {
+    map: canvasTex(canvas, aniso),
+    emissive: canvasTex(emit, aniso),
+  };
+}
+
 let styles = null;
 let roofTex = null;
 let anisotropy = 4;
