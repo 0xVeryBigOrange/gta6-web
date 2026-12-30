@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BILLBOARDS, KIOSKS, STREET_SIGNS } from './chain.js';
 import { PIERS, WORLD, inWater } from './config.js';
 import { mulberry32 } from './util.js';
-import { applyNight, initFacades, makeBuilding, trackGlow } from './facades.js';
+import { applyNight, initFacades, makeBuilding, proxyFacadeMaps, trackGlow } from './facades.js';
 import { getPrices, peekHistory } from './prices.js';
 
 function pushRibbon(positions, normals, uvs, ax, az, bx, bz, half, y, tile) {
@@ -186,7 +186,7 @@ export function buildWorld(scene, assets, quality = 'high') {
   const root = new THREE.Group();
   root.name = 'city';
   scene.add(root);
-  let detail = quality === 'high' ? 340 : 78;
+  let detail = quality === 'high' ? 340 : 112;
   const lite = quality !== 'high';
   let seeCity = lite ? 260 : 520;
   let seeProps = lite ? 110 : 240;
@@ -256,14 +256,14 @@ export function buildWorld(scene, assets, quality = 'high') {
 
   const roadMat = repeatMat(
     surf.asphalt, surf.asphaltNor, 1, 1,
-    surf.asphaltRough ? 1 : 0.92, 0xffffff, lite ? 0.7 : 1.15, surf.asphaltRough || null,
+    surf.asphaltRough ? 1 : 0.92, lite ? 0xe4e7ec : 0xffffff, lite ? 0.92 : 1.15, surf.asphaltRough || null,
   );
   root.add(meshFrom(roadMat, (positions, normals, uvs) => {
     for (const seg of roads) pushRibbon(positions, normals, uvs, seg.ax, seg.az, seg.bx, seg.bz, seg.half, 0.03, 3.2);
   }));
   const walkMat = repeatMat(
     surf.concrete, surf.concreteNor, 1, 1,
-    surf.walkRough ? 0.96 : 0.88, 0xf7f4ee, lite ? 0.4 : 0.9, surf.walkRough || null,
+    surf.walkRough ? 0.96 : 0.88, 0xf7f4ee, lite ? 0.72 : 0.9, surf.walkRough || null,
   );
   root.add(meshFrom(walkMat, (positions, normals, uvs) => {
     for (const seg of roads) {
@@ -561,7 +561,22 @@ export function buildWorld(scene, assets, quality = 'high') {
   for (const x of [70, 160, 260, 370]) placeBuilding('block', x, 228);
 
   const proxyGeo = new THREE.BoxGeometry(1, 1, 1);
-  const proxyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+  const proxyMaps = proxyFacadeMaps(lite ? 2 : 4);
+  const proxySide = trackGlow(new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: proxyMaps.map,
+    emissive: 0xffc2e4,
+    emissiveMap: proxyMaps.emissive,
+    roughness: 0.78,
+    metalness: 0.02,
+    envMapIntensity: lite ? 0.28 : 0.4,
+  }), 0.05, lite ? 0.95 : 1.15);
+  const proxyRoof = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const proxyMat = [proxySide, proxySide, proxyRoof, proxyRoof, proxySide, proxySide];
   const inst = new THREE.InstancedMesh(proxyGeo, proxyMat, Math.max(1, buildings.length));
   inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   inst.count = buildings.length;
