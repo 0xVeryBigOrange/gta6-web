@@ -77,6 +77,7 @@ import { SEED_DROP, SEED_RUN, pickSeedStart } from './seed.js';
 import { RUG_BUOY, RUG_DOCK, RUG_EDGE, pickRugStart } from './rug.js';
 import { BEACH_BOAT, BEACH_DOCK, SALVAGE, readSalvageBest } from './salvage.js';
 import { ARB, arbPayout, pickRoute, readArbRuns, rideReady, spreadNow, tuneLevel } from './arb.js';
+import { NYE, readNyeRuns } from './nye.js';
 import {
   CUSTOMS,
   GLOWS,
@@ -173,6 +174,9 @@ export class Game {
     this.arb = null;
     this.arbRuns = 0;
     this.heistRuns = 0;
+    this.nye = null;
+    this.nyeRuns = 0;
+    this.nyeClock = 0;
     this.arbClock = 0;
     this.arbRideTold = 0;
     this.turf = readTurf(null);
@@ -346,6 +350,16 @@ export class Game {
       startArb: () => this.debugStartArb(),
       beginMeme: () => this.beginMeme(),
       beginArb: () => this.beginArb(),
+      startNye: () => this.debugStartNye(),
+      beginNye: () => this.beginNye(),
+      nyeState: () => ({
+        on: !!this.nye,
+        phase: this.nye?.phase || '',
+        left: this.nye?.left || 0,
+        held: this.nye?.held || 0,
+        runs: this.nyeRuns || 0,
+        story: this.mission?.id === 'story-nye' ? { phase: this.mission.phase, left: this.mission.left || 0, held: this.mission.held || 0 } : null,
+      }),
       arbState: () => ({
         on: !!this.arb,
         phase: this.arb?.phase || '',
@@ -1269,6 +1283,7 @@ export class Game {
       this.tickMeme(dt);
       this.tickSalvage(dt);
       this.tickArb(dt);
+      this.tickNye(dt);
       this.updateWake(dt);
       this.histTimer += dt;
       if (this.histTimer > 1.5) {
@@ -1890,9 +1905,10 @@ export class Game {
     if (this.meme) this.failMeme('送到医院，喊单中断');
     if (this.salvage) this.failSalvage('送到医院，打捞中断');
     if (this.arb) this.failArb('送到医院，搬砖中断');
+    if (this.nye) this.failNye('送到医院，跨年行情中断');
     this.teleport(SPOTS.hospital.x, SPOTS.hospital.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb');
+    const failed = this.mission && (['sec', 'rug', 'harbor'].includes(this.mission.id) || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb' || this.mission.id === 'story-nye');
     if (failed) this.failMission('送到医院，任务失败');
     this.ui.toast(`橙子医院把你捞回来了，账单 ${fmtUsd(fine)}`);
     this.actor.play('Idle', { fade: 0.05 });
@@ -1991,12 +2007,13 @@ export class Game {
     if (this.vehicle) this.exitVehicle();
     this.teleport(SPOTS.safehouse.x + 6, SPOTS.safehouse.z, 0);
     this.ensurePolice(true);
-    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb');
+    const failed = this.mission && (this.mission.id === 'sec' || this.mission.id === 'rug' || this.mission.id === 'story-vault' || this.mission.id === 'story-raid' || this.mission.id === 'story-bell' || this.mission.id === 'story-meme' || this.mission.id === 'story-arb' || this.mission.id === 'story-nye');
     if (failed) this.failMission('被 SEC 约谈，任务失败');
     if (this.heist) this.failHeist('被 SEC 约谈，抢劫失败');
     if (this.meme) this.failMeme('被 SEC 约谈，喊单中断');
     if (this.salvage) this.failSalvage('被 SEC 约谈，打捞中断');
     if (this.arb) this.failArb('被 SEC 约谈，搬砖中断');
+    if (this.nye) this.failNye('被 SEC 约谈，跨年行情中断');
     this.audio.fail();
     this.ui.toast(`约谈结束，罚款 ${fmtUsd(fine)}`);
   }
@@ -2027,6 +2044,7 @@ export class Game {
     if (this.bellRing && mission?.id !== 'story-bell') this.bellRing.visible = false;
     if (this.memeRing && mission?.id !== 'story-meme' && !this.meme) this.memeRing.visible = false;
     if (this.arbRing && mission?.id !== 'story-arb' && !this.arb) this.arbRing.visible = false;
+    if (this.nyeRing && mission?.id !== 'story-nye' && !this.nye) this.nyeRing.visible = false;
     if (mission?.id && String(mission.id).startsWith('story-')) {
       this.updateStoryMission(mission, dt);
       return;
@@ -2521,8 +2539,13 @@ export class Game {
       }
       const arbDesk = ACTIVITIES.find((job) => job.kind === 'arb' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
       if (arbDesk && !this.arb) {
-        const lit = this.storyChapter >= CHAPTERS.length ? ' · 已解锁' : '';
+        const lit = this.storyChapter >= 13 ? ' · 已解锁' : '';
         bits.push(`${this.phoneLayout() ? '按互动接跨所闪贷搬砖' : '按 E 接跨所闪贷搬砖'}${lit}`);
+      }
+      const nyeDesk = ACTIVITIES.find((job) => job.kind === 'nye' && dist2(focus.x, focus.z, job.x, job.z) < ((this.phoneLayout() && job.rPhone) || job.r) ** 2);
+      if (nyeDesk && !this.nye) {
+        const lit = this.storyChapter >= 14 ? ' · 已解锁' : '';
+        bits.push(`${this.phoneLayout() ? '按互动接跨年行情' : '按 E 接跨年行情'}${lit}`);
       }
     }
     if (!this.war && !this.raid && !this.race && !this.mission) {
@@ -3134,7 +3157,7 @@ export class Game {
 
   failMission(reason) {
     const raid = this.mission?.id === 'story-raid';
-    if (this.mission?.id === 'pump') setOrngMult(1);
+    if (this.mission?.id === 'pump' || this.mission?.id === 'story-nye') setOrngMult(1);
     if (this.mission?.id === 'harbor') {
       for (const npc of this.guards) npc.alive = false;
     }
@@ -3143,6 +3166,8 @@ export class Game {
     if (this.bellRing) this.bellRing.visible = false;
     if (this.memeRing) this.memeRing.visible = false;
     if (this.arbRing) this.arbRing.visible = false;
+    if (this.nyeRing) this.nyeRing.visible = false;
+    if (this.crate && this.shock?.kind !== 'drop') this.crate.visible = false;
     this.audio.fail();
     this.ui.toast(reason);
     if (raid) this.ui.toast('零日还在西码头。再去找他，可以从头再来');
@@ -3302,7 +3327,9 @@ export class Game {
     this.endSalvage('quiet');
     this.arbRuns = readArbRuns(data.arbRuns);
     this.heistRuns = readHeistRuns(data.heistRuns);
+    this.nyeRuns = readNyeRuns(data.nyeRuns);
     this.endArb('quiet');
+    this.endNye('quiet');
     this.heist = null;
     this.hideHeistLock();
     this.showHeistScout(false);
@@ -3366,6 +3393,7 @@ export class Game {
       salvageBest: this.salvageBest || 0,
       arbRuns: this.arbRuns || 0,
       heistRuns: this.heistRuns || 0,
+      nyeRuns: this.nyeRuns || 0,
       turf: {
         owned: [...(this.turf?.owned || [])],
         taken: this.turf?.taken || 0,
@@ -3499,11 +3527,12 @@ export class Game {
       const memeMark = job.kind === 'meme';
       const salvageMark = job.kind === 'salvage';
       const arbMark = job.kind === 'arb';
+      const nyeMark = job.kind === 'nye';
       const mesh = new THREE.Mesh(
         new THREE.OctahedronGeometry(raceMark ? 1.15 : 0.85),
         new THREE.MeshStandardMaterial({
-          color: arbMark ? 0x7dffa6 : salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : liqRaceMark ? 0xff5d7a : gasMark ? 0x3df0ff : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
-          emissive: arbMark ? 0x2ea85a : salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : liqRaceMark ? 0xc42848 : gasMark ? 0x1490aa : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
+          color: nyeMark ? 0xffe14a : arbMark ? 0x7dffa6 : salvageMark ? 0x3df0ff : memeMark ? 0xff4fad : heistMark ? 0xf0c14a : zeroMark ? 0x7dffa6 : liqRaceMark ? 0xff5d7a : gasMark ? 0x3df0ff : motoMark ? 0xff8a1e : chainMark ? 0xffd15a : raceMark ? 0xff4fa3 : 0x3df0ff,
+          emissive: nyeMark ? 0xffb000 : arbMark ? 0x2ea85a : salvageMark ? 0x1490aa : memeMark ? 0xff2d78 : heistMark ? 0xc48a12 : zeroMark ? 0x2ea85a : liqRaceMark ? 0xc42848 : gasMark ? 0x1490aa : motoMark ? 0xff4f16 : chainMark ? 0xffb000 : raceMark ? 0xff2d78 : 0x1490aa,
           emissiveIntensity: 0.85,
         }),
       );
@@ -3551,6 +3580,13 @@ export class Game {
     this.arbRing.rotation.x = Math.PI / 2;
     this.arbRing.visible = false;
     this.scene.add(this.arbRing);
+    this.nyeRing = new THREE.Mesh(
+      new THREE.TorusGeometry(8, 0.16, 6, 24),
+      new THREE.MeshStandardMaterial({ color: 0xffe14a, emissive: 0xffb000, emissiveIntensity: 0.95, roughness: 0.35 }),
+    );
+    this.nyeRing.rotation.x = Math.PI / 2;
+    this.nyeRing.visible = false;
+    this.scene.add(this.nyeRing);
     this.addChainBanner();
     this.raceMarks = [0, 1].map((i) => {
       const mesh = new THREE.Mesh(
@@ -3850,7 +3886,7 @@ export class Game {
   }
 
   raidBusy() {
-    return !!(this.mission || this.race || this.salvage || this.heist || this.rug || this.liq || this.seed || this.moto || this.meme || this.arb || this.fare || this.taxi || this.war);
+    return !!(this.mission || this.race || this.salvage || this.heist || this.rug || this.liq || this.seed || this.moto || this.meme || this.arb || this.nye || this.fare || this.taxi || this.war);
   }
 
   turfIncomeNow() {
@@ -4399,6 +4435,25 @@ export class Game {
     if (this.mode !== 'play') this.setMode('play');
   }
 
+  debugStartNye() {
+    const index = CHAPTERS.findIndex((item) => item.id === 'story-nye');
+    const chapter = CHAPTERS[index];
+    this.guideStep = GUIDE.length;
+    this.storyChapter = index;
+    this.endShock('quiet');
+    this.endNye('quiet');
+    this.mission = { id: chapter.id, phase: 'go', held: 0, left: 0, gate: 0 };
+    this.objectiveSig = '';
+    this.wanted = 0;
+    if (this.vehicle) this.exitVehicle();
+    this.teleport(chapter.bell.x, chapter.bell.z + 4, 0);
+    this.camYaw = Math.PI;
+    this.camPitch = 0.35;
+    this.camDist = 12;
+    this.lookSmooth = null;
+    if (this.mode !== 'play') this.setMode('play');
+  }
+
   buildRaidProps() {
     const rackMat = new THREE.MeshStandardMaterial({ color: 0x1b2430, metalness: 0.45, roughness: 0.4, emissive: 0x123044, emissiveIntensity: 0.35 });
     const glowMat = new THREE.MeshStandardMaterial({ color: 0x3df0ff, emissive: 0x3df0ff, emissiveIntensity: 0.8, roughness: 0.3 });
@@ -4469,7 +4524,7 @@ export class Game {
       }
       return {
         target: chapter.gear,
-        text: this.vehicle ? '故事 10/13 · 先下车拿切割器' : '故事 10/13 · 去东市拿切割器',
+        text: this.vehicle ? '故事 10/14 · 先下车拿切割器' : '故事 10/14 · 去东市拿切割器',
         done: false,
       };
     }
@@ -4478,7 +4533,7 @@ export class Game {
         mission.phase = 'drive';
         this.ui.toast('开去南岸机房。到了下车');
       }
-      return { target: chapter.car, text: '故事 10/13 · 按 F 上黄色 SUV', done: false };
+      return { target: chapter.car, text: '故事 10/14 · 按 F 上黄色 SUV', done: false };
     }
     if (mission.phase === 'drive') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -4491,7 +4546,7 @@ export class Game {
           this.ui.toast('把黄色 SUV 开到门口');
         }
       } else this.raidHint = false;
-      return { target: chapter.door, text: '故事 10/13 · 把黄车开到机房', done: false };
+      return { target: chapter.door, text: '故事 10/14 · 把黄车开到机房', done: false };
     }
     if (mission.phase === 'in') {
       const near = dist2(here.x, here.z, chapter.door.x, chapter.door.z) < chapter.door.r ** 2;
@@ -4502,7 +4557,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 10/13 · 先下车，再走进机房' : '故事 10/13 · 走进机房',
+        text: this.vehicle ? '故事 10/14 · 先下车，再走进机房' : '故事 10/14 · 走进机房',
         done: false,
       };
     }
@@ -4516,7 +4571,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 10/13 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
+          text: `故事 10/14 · 搬走冷钱包 ${got.filter(Boolean).length}/2`,
           done: false,
         };
       }
@@ -4534,8 +4589,8 @@ export class Game {
     return {
       target: chapter.escape,
       text: this.wanted > 0
-        ? `故事 10/13 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
-        : '故事 10/13 · 星星没了，进安全屋交货',
+        ? `故事 10/14 · 甩掉通缉再回安全屋 · ${this.wanted} 星`
+        : '故事 10/14 · 星星没了，进安全屋交货',
       done: home && this.wanted === 0,
     };
   }
@@ -4594,11 +4649,12 @@ export class Game {
       this.shock.life -= dt;
       this.animateShock();
       if (this.shock?.kind === 'drop') this.tryClaimDrop(false);
+      if (this.shock?.kind === 'nye') this.tryClaimNye(false);
       if (this.shock && this.shock.life <= 0) this.endShock('expire');
       else if (this.shock) this.presentShock();
       return;
     }
-    if (this.guideStep < GUIDE.length || this.mission || this.race || this.war || this.raidFight()) return;
+    if (this.guideStep < GUIDE.length || this.mission || this.race || this.war || this.raidFight() || this.nye) return;
     this.shockClock -= dt;
     if (this.shockClock > 0) return;
     this.shockClock = 78 + this.rng() * 40;
@@ -4607,7 +4663,7 @@ export class Game {
 
   beginShock(kind, at) {
     this.endShock('quiet');
-    const known = kind === 'crash' || kind === 'pump' || kind === 'drop' || kind === 'whale' || kind === 'bull' || kind === 'pin';
+    const known = kind === 'crash' || kind === 'pump' || kind === 'drop' || kind === 'whale' || kind === 'bull' || kind === 'pin' || kind === 'nye';
     const next = known ? kind : 'drop';
     this.shockKind = next;
     if (next === 'whale') {
@@ -4657,6 +4713,23 @@ export class Game {
       };
       setShockMult('ORNG', 2.8);
       this.ui.toast('大橙子币插针拉高。窗口很短，去交易所卖掉');
+    } else if (next === 'nye') {
+      this.shock = {
+        kind: 'nye',
+        coin: 'ORNG',
+        x: SPOTS.exchange.x,
+        z: SPOTS.exchange.z,
+        name: '交易所',
+        life: 36,
+        dur: 36,
+        ticker: '跨年行情',
+        label: '跨年行情 · 拉盘 · 去交易所按 E 卖掉 ORNG',
+        sold: false,
+        dumped: false,
+        taken: false,
+      };
+      setShockMult('ORNG', 2.2);
+      this.ui.toast('跨年行情来了。先拉一波，再砸下来，街上会掉空投');
     } else if (next === 'crash') {
       const coin = CRASH_COINS[Math.floor(this.rng() * CRASH_COINS.length)];
       this.shock = {
@@ -4719,6 +4792,29 @@ export class Game {
     if (shock.kind === 'pump') setShockMult('ORNG', shock.done ? 2.5 : 1.15 + (1 - t) * 0.95);
     if (shock.kind === 'pin') setShockMult('ORNG', shock.done ? 0.55 : 2.8 - t * 0.6);
     if (shock.kind === 'bull') setShockMult('ORNG', 1.45);
+    if (shock.kind === 'nye') {
+      const pumping = shock.life > shock.dur * 0.5;
+      if (pumping) {
+        setShockMult('ORNG', shock.sold ? 2.45 : 2.15 + (1 - t) * 0.2);
+        shock.x = SPOTS.exchange.x;
+        shock.z = SPOTS.exchange.z;
+        shock.label = shock.sold ? '跨年行情 · 已卖掉，等砸盘' : '跨年行情 · 拉盘 · 去交易所按 E 卖掉 ORNG';
+        if (this.crate) this.crate.visible = false;
+      } else {
+        if (!shock.dumped) {
+          shock.dumped = true;
+          this.ui.toast('跨年盘砸下来了。交易所宕机，去街上抢空投');
+        }
+        setShockMult('ORNG', 0.48);
+        shock.x = NYE.drop.x;
+        shock.z = NYE.drop.z;
+        shock.label = shock.taken ? '跨年行情 · 空投已到手' : '跨年行情 · 砸盘 · 去抢空投';
+        if (this.crate) {
+          this.crate.visible = !shock.taken;
+          this.crate.position.set(shock.x, 0, shock.z);
+        }
+      }
+    }
     if (shock.kind === 'whale' && this.liqCar) {
       shock.x = this.liqCar.x;
       shock.z = this.liqCar.z;
@@ -4749,6 +4845,8 @@ export class Game {
     if (this.shock.kind === 'pump' && d < 49) return '按 E 喊单。监管会记一星';
     if (this.shock.kind === 'drop' && d < 12) return '走近就能抢走空投';
     if (this.shock.kind === 'pin' && d < 64) return '按 E 卖掉 400 ORNG，插针价更高';
+    if (this.shock.kind === 'nye' && !this.shock.dumped && d < 64) return '按 E 卖掉 400 ORNG，跨年拉盘价更高';
+    if (this.shock.kind === 'nye' && this.shock.dumped && !this.shock.taken && d < (this.phoneLayout() ? 16 : 12)) return '走近就能抢走跨年空投';
     return '';
   }
 
@@ -4775,6 +4873,15 @@ export class Game {
       this.sellPin();
       return true;
     }
+    if (this.shock.kind === 'nye' && !this.shock.dumped) {
+      if (d > 64) return false;
+      this.sellNye();
+      return true;
+    }
+    if (this.shock.kind === 'nye' && this.shock.dumped) {
+      this.tryClaimNye(true);
+      return true;
+    }
     return false;
   }
 
@@ -4795,6 +4902,43 @@ export class Game {
     this.ui.toast('插针卖掉了。窗口一关，价格会砸回去');
     this.noteTrack('pin', 1);
     this.endShock('bought');
+  }
+
+  sellNye() {
+    const shock = this.shock;
+    if (!shock || shock.kind !== 'nye' || shock.sold || shock.dumped) return;
+    if ((this.bal.ORNG || 0) < 400) {
+      this.ui.toast('大橙子币不够 400，跨年拉盘卖不出去。砸盘后还能去抢空投');
+      this.audio.fail();
+      return;
+    }
+    const price = Math.max(0.01, getPrices().ORNG);
+    this.bal.ORNG -= 400;
+    this.usd += Math.round(400 * price * 1.12);
+    shock.sold = true;
+    this.walletSig = '';
+    this.audio.success();
+    this.ui.toast('跨年拉盘卖掉了。后半场会砸盘，街上还会掉空投');
+    this.noteTrack('nye', 1);
+  }
+
+  tryClaimNye(forced) {
+    const shock = this.shock;
+    if (!shock || shock.kind !== 'nye' || !shock.dumped || shock.taken) return false;
+    const here = this.focus();
+    const reach = this.phoneLayout() ? 16 : 12;
+    if (dist2(here.x, here.z, shock.x, shock.z) > reach) return false;
+    if (!forced && this.downTimer > 0) return false;
+    shock.taken = true;
+    this.usd += 880;
+    this.bal.ORNG += 520;
+    this.rep += 8;
+    this.walletSig = '';
+    this.audio.coin();
+    this.ui.toast('跨年空投到手：+$880，ORNG +520');
+    this.noteTrack('nye', 1);
+    if (this.crate) this.crate.visible = false;
+    return true;
   }
 
   buyDip() {
@@ -4920,6 +5064,7 @@ export class Game {
       else if (shock.kind === 'bull') this.ui.toast('牛市过去了，收益回到平常');
       else if (shock.kind === 'pin') this.ui.toast('插针结束，大橙子币砸回去了');
       else if (shock.kind === 'whale') this.ui.toast('清算车开走了');
+      else if (shock.kind === 'nye') this.ui.toast('跨年行情结束，价格回到平常');
       else this.ui.toast('这场拉盘凉了');
     }
     if (why !== 'quiet') this.pushPrices();
@@ -5253,7 +5398,11 @@ export class Game {
       mark.mesh.rotation.y = this.time;
       mark.mesh.position.y = 2.1 + Math.sin(this.time * 2 + mark.job.x) * 0.15;
       if (mark.job.kind === 'arb') {
-        const lit = this.storyChapter >= CHAPTERS.length ? 1.28 + Math.sin(this.time * 3.2) * 0.12 : 1;
+        const lit = this.storyChapter >= 13 ? 1.28 + Math.sin(this.time * 3.2) * 0.12 : 1;
+        mark.mesh.scale.setScalar(lit);
+      }
+      if (mark.job.kind === 'nye') {
+        const lit = this.storyChapter >= 14 ? 1.28 + Math.sin(this.time * 3.2) * 0.12 : 1;
         mark.mesh.scale.setScalar(lit);
       }
     }
@@ -5268,6 +5417,7 @@ export class Game {
     if (this.war || this.raid) return;
     if (this.mission) return;
     if (this.arb) return;
+    if (this.nye) return;
     if (this.heist) return;
     if (this.guideStep < GUIDE.length) {
       const step = GUIDE[this.guideStep];
@@ -5484,6 +5634,10 @@ export class Game {
       }
       if (job.kind === 'arb') {
         this.beginArb();
+        return true;
+      }
+      if (job.kind === 'nye') {
+        this.beginNye();
         return true;
       }
       if (job.kind === 'salvage') {
@@ -5719,10 +5873,24 @@ export class Game {
       ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
       ctx.fill();
     }
+    if (this.mission?.id === 'story-nye') {
+      const chapter = CHAPTERS.find((item) => item.id === 'story-nye');
+      const spot = this.mission.phase === 'run' ? chapter.back : this.mission.phase === 'grab' ? chapter.drop : chapter.bell;
+      ctx.fillStyle = '#ffe14a';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (this.nye) {
+      const spot = this.nye.phase === 'run' ? NYE.desk : this.nye.phase === 'grab' ? NYE.drop : NYE.desk;
+      ctx.fillStyle = '#ffe14a';
+      ctx.beginPath();
+      ctx.arc(toX(spot.x), toY(spot.z), 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#7dffa6';
     ctx.fillRect(toX(CUSTOMS.x) - 3, toY(CUSTOMS.z) - 3, 6, 6);
     if (this.shock) {
-      ctx.fillStyle = this.shock.kind === 'crash' ? '#ff5d7a' : this.shock.kind === 'pump' ? '#ff4fa3' : '#3df0ff';
+      ctx.fillStyle = this.shock.kind === 'crash' ? '#ff5d7a' : this.shock.kind === 'pump' || this.shock.kind === 'nye' ? '#ff4fa3' : '#3df0ff';
       ctx.beginPath();
       ctx.arc(toX(this.shock.x), toY(this.shock.z), 5, 0, Math.PI * 2);
       ctx.fill();
@@ -5851,8 +6019,11 @@ export class Game {
     this.endSalvage('quiet');
     this.arbRuns = 0;
     this.heistRuns = 0;
+    this.nyeRuns = 0;
+    this.nyeClock = 0;
     this.heistClock = 0;
     this.endArb('quiet');
+    this.endNye('quiet');
     this.heist = null;
     this.hideHeistLock();
     this.showHeistScout(false);
@@ -6535,6 +6706,7 @@ export class Game {
     const person = castById(chapter.giver);
     this.playCutscene(chapter.intro, person.cloth, () => {
       this.endShock('quiet');
+      this.endNye('quiet');
       this.mission = {
         id: chapter.id,
         phase: 'go',
@@ -6619,16 +6791,16 @@ export class Game {
         done = dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
       }
     } else if (chapter.kind === 'escape') {
-      text = `故事 5/13 · ${this.wanted} 星，甩掉后再进安全屋`;
+      text = `故事 5/14 · ${this.wanted} 星，甩掉后再进安全屋`;
       done = this.wanted === 0 && dist2(here.x, here.z, chapter.spot.x, chapter.spot.z) < chapter.spot.r ** 2;
     } else if (chapter.kind === 'fly') {
       const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-      text = flying ? '故事 6/13 · 继续拉高，超过 12 米' : chapter.objective;
+      text = flying ? '故事 6/14 · 继续拉高，超过 12 米' : chapter.objective;
       done = !!flying && here.y > 12;
     } else if (chapter.kind === 'gates') {
       const gate = chapter.gates[Math.min(mission.gate, chapter.gates.length - 1)];
       target = gate;
-      text = `故事 7/13 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
+      text = `故事 7/14 · 光环 ${Math.min(mission.gate + 1, chapter.gates.length)}/${chapter.gates.length}`;
       if (mission.gate < chapter.gates.length && dist2(here.x, here.z, gate.x, gate.z) < gate.r ** 2) {
         mission.gate += 1;
         if (mission.gate >= chapter.gates.length) done = true;
@@ -6641,7 +6813,7 @@ export class Game {
         }
       } else {
         const flying = this.vehicle && (this.vehicle.kind === 'heli' || this.vehicle.kind === 'plane');
-        text = '故事 8/13 · 拉高离开港口';
+        text = '故事 8/14 · 拉高离开港口';
         done = !!flying && here.y > 12;
       }
     } else if (chapter.kind === 'vault') {
@@ -6666,6 +6838,12 @@ export class Game {
       target = step.target;
       text = step.text;
       done = step.done;
+    } else if (chapter.kind === 'nye') {
+      const step = this.updateNyeStory(chapter, mission, here, dt);
+      if (step.failed) return;
+      target = step.target;
+      text = step.text;
+      done = step.done;
     } else if (chapter.kind === 'bell') {
       const phone = this.layoutMode === 'port' || this.layoutMode === 'land';
       const bellR = phone ? chapter.bell.rPhone : chapter.bell.r;
@@ -6684,14 +6862,14 @@ export class Game {
           if (inside) mission.held = (mission.held || 0) + dt;
           const need = phone ? chapter.holdPhone : chapter.hold;
           const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
-          text = inside ? `故事 11/13 · 敲钟还剩 ${left}s，别出圈` : '故事 11/13 · 回到金圈里，接着敲';
+          text = inside ? `故事 11/14 · 敲钟还剩 ${left}s，别出圈` : '故事 11/14 · 回到金圈里，接着敲';
           if ((mission.held || 0) >= need) {
             mission.phase = 'run';
             mission.left = phone ? chapter.limitPhone : chapter.limit;
             this.placeBellRing(chapter.bell, bellR, false);
             this.ui.toast('钟响了。把开盘截图开回汪言');
             target = chapter.back;
-            text = `故事 11/13 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+            text = `故事 11/14 · 送回汪言 · ${Math.ceil(mission.left)}s`;
           }
         } else text = chapter.objective;
       } else {
@@ -6702,7 +6880,7 @@ export class Game {
           return;
         }
         target = chapter.back;
-        text = `故事 11/13 · 送回汪言 · ${Math.ceil(mission.left)}s`;
+        text = `故事 11/14 · 送回汪言 · ${Math.ceil(mission.left)}s`;
         done = dist2(here.x, here.z, chapter.back.x, chapter.back.z) < backR * backR;
       }
     }
@@ -6741,7 +6919,7 @@ export class Game {
       }
       return {
         target: chapter.door,
-        text: this.vehicle ? '故事 9/13 · 先下车，再走进金库门' : '故事 9/13 · 走进金库门',
+        text: this.vehicle ? '故事 9/14 · 先下车，再走进金库门' : '故事 9/14 · 走进金库门',
         done: false,
       };
     }
@@ -6755,7 +6933,7 @@ export class Game {
       if (left >= 0) {
         return {
           target: chapter.bags[left],
-          text: `故事 9/13 · 搬走储备 ${got.filter(Boolean).length}/3`,
+          text: `故事 9/14 · 搬走储备 ${got.filter(Boolean).length}/3`,
           done: false,
         };
       }
@@ -6766,7 +6944,7 @@ export class Game {
     }
     return {
       target: chapter.escape,
-      text: `故事 9/13 · 逃回安全屋 · ${this.wanted} 星`,
+      text: `故事 9/14 · 逃回安全屋 · ${this.wanted} 星`,
       done: dist2(here.x, here.z, chapter.escape.x, chapter.escape.z) < chapter.escape.r ** 2,
     };
   }
@@ -6792,7 +6970,10 @@ export class Game {
     this.mission = null;
     if (this.memeRing) this.memeRing.visible = false;
     if (this.arbRing) this.arbRing.visible = false;
-    if (chapter.kind === 'vault' || chapter.kind === 'raid' || chapter.kind === 'meme' || chapter.kind === 'arb') {
+    if (this.nyeRing) this.nyeRing.visible = false;
+    if (this.crate && this.shock?.kind !== 'drop') this.crate.visible = false;
+    if (chapter.kind === 'nye') setOrngMult(1);
+    if (chapter.kind === 'vault' || chapter.kind === 'raid' || chapter.kind === 'meme' || chapter.kind === 'arb' || chapter.kind === 'nye') {
       this.wanted = 0;
       this.ensurePolice(true);
     }
@@ -6817,6 +6998,9 @@ export class Game {
       this.noteTrack('arbStory', 1);
       this.noteTrack('arb', 1);
       this.ui.toast('跨所闪贷搬砖已解锁。交易所门口的绿灯可以反复接单');
+    } else if (chapter.kind === 'nye') {
+      this.noteTrack('nye', 1);
+      this.ui.toast('跨年行情已解锁。交易所南边的金灯可以反复接单');
     }
     else this.noteTrack(null, 0);
     this.walletSig = '';
@@ -7328,7 +7512,7 @@ export class Game {
         const target = this.memeStorySpot(chapter, mission);
         const radius = phone ? target.rPhone : target.r;
         this.placeMemeRing(target, radius, true);
-        return { target, text: `故事 12/13 · 点亮喊单 ${lit}/3`, done: false };
+        return { target, text: `故事 12/14 · 点亮喊单 ${lit}/3`, done: false };
       }
     }
     if (mission.phase === 'hold') {
@@ -7349,8 +7533,8 @@ export class Game {
       } else {
         const leftHold = Math.max(0, Math.ceil(need - (mission.held || 0)));
         const text = inside
-          ? `故事 12/13 · 护盘 ${leftHold}s · ${Math.ceil(mission.left)}s`
-          : `故事 12/13 · 回交易所护盘 · ${Math.ceil(mission.left)}s`;
+          ? `故事 12/14 · 护盘 ${leftHold}s · ${Math.ceil(mission.left)}s`
+          : `故事 12/14 · 回交易所护盘 · ${Math.ceil(mission.left)}s`;
         return { target: chapter.hold, text, done: false };
       }
     }
@@ -7364,7 +7548,7 @@ export class Game {
     this.placeMemeRing(chapter.drop, dropR, true);
     return {
       target: chapter.drop,
-      text: `故事 12/13 · 送回安全屋 · ${Math.ceil(mission.left)}s`,
+      text: `故事 12/14 · 送回安全屋 · ${Math.ceil(mission.left)}s`,
       done: dist2(here.x, here.z, chapter.drop.x, chapter.drop.z) < dropR * dropR,
     };
   }
@@ -7374,7 +7558,7 @@ export class Game {
       this.ui.toast('这一轮喊单还没喊完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.arb) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.arb || this.nye) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7456,7 +7640,7 @@ export class Game {
       this.ui.toast('这一单还没送完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.meme || this.arb) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.meme || this.arb || this.nye) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -7630,7 +7814,7 @@ export class Game {
       this.ui.toast(this.heist.phase === 'run' ? '赃车还没交回去' : '这票还没做完');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.salvage || this.moto || this.meme || this.arb) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.salvage || this.moto || this.meme || this.arb || this.nye) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -8536,7 +8720,7 @@ export class Game {
       this.ui.toast('这一轮打捞还没结束');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.arb) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.arb || this.nye) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -8704,8 +8888,8 @@ export class Game {
         const need = phone ? chapter.holdPhone : chapter.hold;
         const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
         const text = inside
-          ? `故事 13/13 · 提取凭证 ${left}s，别出圈`
-          : '故事 13/13 · 回到交易所圈里，接着提';
+          ? `故事 13/14 · 提取凭证 ${left}s，别出圈`
+          : '故事 13/14 · 回到交易所圈里，接着提';
         if ((mission.held || 0) >= need) {
           mission.phase = 'run';
           mission.left = phone ? chapter.limitPhone : chapter.limit;
@@ -8717,7 +8901,7 @@ export class Game {
           this.ui.toast('窗口开了。上车或骑摩托，夹子帮来了');
           return {
             target: end,
-            text: this.arbHud('故事 13/13', mission),
+            text: this.arbHud('故事 13/14', mission),
             done: false,
           };
         }
@@ -8740,11 +8924,11 @@ export class Game {
         this.arbRideTold = this.time + 3;
         this.ui.toast('先上车或骑链轮摩托，再平仓');
       }
-      return { target: end, text: this.arbHud('故事 13/13 · 先上车', mission), done: false };
+      return { target: end, text: this.arbHud('故事 13/14 · 先上车', mission), done: false };
     }
     return {
       target: end,
-      text: this.arbHud('故事 13/13', mission),
+      text: this.arbHud('故事 13/14', mission),
       done: arrived && rideReady(this.vehicle),
     };
   }
@@ -8754,7 +8938,7 @@ export class Game {
       this.ui.toast('这一单搬砖还没平仓');
       return false;
     }
-    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.salvage) {
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.salvage || this.nye) {
       this.ui.toast('先把手头的事做完');
       return false;
     }
@@ -8892,5 +9076,239 @@ export class Game {
       return;
     }
     this.showMarker(run.to, this.arbHud('搬砖', run));
+  }
+
+  placeNyeRing(spot, radius, on) {
+    if (!this.nyeRing) return;
+    this.nyeRing.visible = !!on;
+    if (!on || !spot) return;
+    this.nyeRing.position.set(spot.x, 0.25, spot.z);
+    const scale = Math.max(0.55, radius / 8);
+    this.nyeRing.scale.set(scale, scale, scale);
+  }
+
+  showNyeCrate(spot, on) {
+    if (!this.crate) return;
+    if (this.shock?.kind === 'drop' || (this.shock?.kind === 'nye' && this.shock.dumped && !this.shock.taken)) return;
+    this.crate.visible = !!on;
+    if (on && spot) this.crate.position.set(spot.x, 0, spot.z);
+  }
+
+  updateNyeStory(chapter, mission, here, dt) {
+    const phone = this.phoneLayout();
+    const bellR = phone ? chapter.bell.rPhone : chapter.bell.r;
+    const dropR = phone ? chapter.drop.rPhone : chapter.drop.r;
+    const backR = phone ? chapter.back.rPhone : chapter.back.r;
+    const holding = mission.phase === 'go' || mission.phase === 'hold';
+    if (holding) {
+      this.placeNyeRing(chapter.bell, bellR, true);
+      this.showNyeCrate(null, false);
+      const inside = dist2(here.x, here.z, chapter.bell.x, chapter.bell.z) < bellR * bellR;
+      if (mission.phase === 'go' && inside) {
+        mission.phase = 'hold';
+        mission.held = mission.held || 0;
+        this.ui.toast('站在圈里，跨年倒计时才会走');
+      }
+      if (mission.phase === 'hold') {
+        if (inside) mission.held = (mission.held || 0) + dt;
+        const need = phone ? chapter.holdPhone : chapter.hold;
+        const left = Math.max(0, Math.ceil(need - (mission.held || 0)));
+        const text = inside
+          ? `故事 14/14 · 跨年倒计时 ${left}s，别出圈`
+          : '故事 14/14 · 回到交易所金圈，接着倒计时';
+        if ((mission.held || 0) >= need) {
+          mission.phase = 'grab';
+          mission.left = phone ? chapter.limitPhone : chapter.limit;
+          setOrngMult(1.85);
+          this.wanted = Math.max(this.wanted, 2);
+          this.ensurePolice(true);
+          this.placeNyeRing(chapter.drop, dropR, true);
+          this.showNyeCrate(chapter.drop, true);
+          this.ui.toast('倒计时结束。盘先拉后砸，交易所宕机，去抢跨年空投');
+          return {
+            target: chapter.drop,
+            text: `故事 14/14 · 抢跨年空投 · ${Math.ceil(mission.left)}s`,
+            done: false,
+          };
+        }
+        return { target: chapter.bell, text, done: false };
+      }
+      return { target: chapter.bell, text: chapter.objective, done: false };
+    }
+    mission.left = (mission.left ?? (phone ? chapter.limitPhone : chapter.limit)) - dt;
+    if (mission.left <= 0) {
+      this.placeNyeRing(null, 0, false);
+      this.showNyeCrate(null, false);
+      this.failMission('跨年窗口关了。再去找汪言');
+      return { failed: true };
+    }
+    if (mission.phase === 'grab') {
+      this.placeNyeRing(chapter.drop, dropR, true);
+      this.showNyeCrate(chapter.drop, true);
+      if (dist2(here.x, here.z, chapter.drop.x, chapter.drop.z) < dropR * dropR) {
+        mission.phase = 'run';
+        this.showNyeCrate(null, false);
+        this.placeNyeRing(chapter.back, backR, true);
+        this.ui.toast('空投到手。窗口关之前送回海滩的汪言');
+        return {
+          target: chapter.back,
+          text: `故事 14/14 · 送回汪言 · ${Math.ceil(mission.left)}s`,
+          done: false,
+        };
+      }
+      return {
+        target: chapter.drop,
+        text: `故事 14/14 · 抢跨年空投 · ${Math.ceil(mission.left)}s`,
+        done: false,
+      };
+    }
+    this.placeNyeRing(chapter.back, backR, true);
+    this.showNyeCrate(null, false);
+    return {
+      target: chapter.back,
+      text: `故事 14/14 · 送回汪言 · ${Math.ceil(mission.left)}s`,
+      done: dist2(here.x, here.z, chapter.back.x, chapter.back.z) < backR * backR,
+    };
+  }
+
+  beginNye() {
+    if (this.nye) {
+      this.ui.toast('这一轮跨年行情还没做完');
+      return false;
+    }
+    if (this.mission || this.race || this.war || this.raidFight() || this.rug || this.liq || this.seed || this.heist || this.moto || this.meme || this.arb || this.salvage) {
+      this.ui.toast('先把手头的事做完');
+      return false;
+    }
+    if (this.guideStep < GUIDE.length) {
+      this.ui.toast('先把教程走完');
+      return false;
+    }
+    if (this.storyChapter < 14) {
+      this.ui.toast('先把第十四章走完，再接跨年行情');
+      return false;
+    }
+    if (this.time < (this.nyeClock || 0)) {
+      this.ui.toast(`下一轮还在报价，${Math.ceil(this.nyeClock - this.time)} 秒后再来`);
+      return false;
+    }
+    this.nye = { phase: 'go', held: 0, left: 0 };
+    this.objectiveSig = '';
+    this.audio.resume();
+    this.ui.toast('跨年行情开始。站进金圈等倒计时，再去抢空投');
+    return true;
+  }
+
+  failNye(reason) {
+    if (!this.nye && reason !== 'quiet') {
+      this.endNye('quiet');
+      return;
+    }
+    const fee = Math.min(this.usd, 40);
+    if (fee > 0 && reason && reason !== 'quiet') {
+      this.usd -= fee;
+      this.walletSig = '';
+    }
+    this.nyeClock = this.time + NYE.cool;
+    setOrngMult(1);
+    this.endNye('fail');
+    this.audio.fail();
+    if (reason && reason !== 'quiet') {
+      this.ui.toast(fee > 0 ? `${reason} · 手续费 ${fmtUsd(fee)}` : reason);
+    }
+  }
+
+  endNye() {
+    this.nye = null;
+    if (this.nyeRing && this.mission?.id !== 'story-nye') this.nyeRing.visible = false;
+    if (this.crate && this.shock?.kind !== 'drop' && !(this.shock?.kind === 'nye' && this.shock.dumped && !this.shock.taken)) {
+      this.crate.visible = false;
+    }
+    this.objectiveSig = '';
+  }
+
+  finishNye() {
+    if (!this.nye) return;
+    this.usd += NYE.prize;
+    this.bal.ORNG += NYE.orng;
+    this.rep += 16;
+    this.nyeRuns = (this.nyeRuns || 0) + 1;
+    this.wanted = 0;
+    this.ensurePolice(true);
+    this.walletSig = '';
+    this.nyeClock = this.time + NYE.cool;
+    setOrngMult(1);
+    this.endNye('done');
+    this.audio.success();
+    this.ui.toast(`跨年行情做完，+${fmtUsd(NYE.prize)}，+${NYE.orng} ORNG · 第 ${this.nyeRuns} 轮`);
+    this.noteTrack('nye', 1);
+    this.save();
+  }
+
+  tickNye(dt) {
+    if (!this.nye) return;
+    if (this.mission?.id === 'story-nye') {
+      this.endNye('quiet');
+      return;
+    }
+    const phone = this.phoneLayout();
+    const run = this.nye;
+    const deskR = phone ? NYE.desk.rPhone : NYE.desk.r;
+    const dropR = phone ? NYE.drop.rPhone : NYE.drop.r;
+    const here = this.focus();
+    if (run.phase === 'go' || run.phase === 'hold') {
+      this.placeNyeRing(NYE.desk, deskR, true);
+      this.showNyeCrate(null, false);
+      const inside = dist2(here.x, here.z, NYE.desk.x, NYE.desk.z) < deskR * deskR;
+      if (run.phase === 'go' && inside) {
+        run.phase = 'hold';
+        run.held = 0;
+        this.ui.toast('站在圈里，跨年倒计时才会走');
+      }
+      if (run.phase === 'hold') {
+        if (inside) run.held = (run.held || 0) + dt;
+        const need = phone ? NYE.holdPhone : NYE.hold;
+        if ((run.held || 0) >= need) {
+          run.phase = 'grab';
+          run.left = phone ? NYE.windowPhone : NYE.window;
+          setOrngMult(1.7);
+          this.wanted = Math.max(this.wanted, 2);
+          this.ensurePolice(true);
+          this.ui.toast('倒计时结束。去抢跨年空投，再送回金灯');
+        } else {
+          const left = Math.max(0, Math.ceil(need - (run.held || 0)));
+          const text = inside ? `跨年行情 · 倒计时 ${left}s` : '跨年行情 · 回金灯圈里接着倒计时';
+          this.showMarker(NYE.desk, text);
+          return;
+        }
+      } else {
+        this.showMarker(NYE.desk, '跨年行情 · 去金灯圈里等倒计时');
+        return;
+      }
+    }
+    run.left -= dt;
+    if (run.left <= 0) {
+      this.failNye('跨年窗口关了，这一轮没做成');
+      return;
+    }
+    if (run.phase === 'grab') {
+      this.placeNyeRing(NYE.drop, dropR, true);
+      this.showNyeCrate(NYE.drop, true);
+      if (dist2(here.x, here.z, NYE.drop.x, NYE.drop.z) < dropR * dropR) {
+        run.phase = 'run';
+        this.showNyeCrate(null, false);
+        this.ui.toast('空投到手。送回交易所南边的金灯');
+      } else {
+        this.showMarker(NYE.drop, `跨年行情 · 抢空投 · ${Math.ceil(run.left)}s`);
+        return;
+      }
+    }
+    this.placeNyeRing(NYE.desk, deskR, true);
+    this.showNyeCrate(null, false);
+    if (dist2(here.x, here.z, NYE.desk.x, NYE.desk.z) < deskR * deskR) {
+      this.finishNye();
+      return;
+    }
+    this.showMarker(NYE.desk, `跨年行情 · 送回金灯 · ${Math.ceil(run.left)}s`);
   }
 }
