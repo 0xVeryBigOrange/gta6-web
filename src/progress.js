@@ -33,6 +33,7 @@ export const QUEST_POOL = [
   { id: 'arb', name: '做成一次跨所闪贷搬砖', need: 1, reward: 1000, track: 'arb' },
   { id: 'liqrace', name: '跑完一圈清算赛道', need: 1, reward: 1000, track: 'liqRace' },
   { id: 'gas', name: '跑完一趟 Gas War 冲刺', need: 1, reward: 950, track: 'gasRace' },
+  { id: 'nye', name: '做完一次跨年行情', need: 1, reward: 1100, track: 'nye' },
 ];
 
 export const ACHIEVEMENTS = [
@@ -84,6 +85,8 @@ export const ACHIEVEMENTS = [
   { id: 'heist_three', name: '金库常客', desc: '做成三次冷柜所金库抢劫', stat: 'heists', need: 3, reward: 1400 },
   { id: 'liqrace', name: '清算冲线', desc: '跑完西区清算赛道并拿到名次', stat: 'liqRaces', need: 1, reward: 800 },
   { id: 'gaswar', name: 'Gas 开战', desc: '跑完北街 Gas War 冲刺并拿到名次', stat: 'gasRaces', need: 1, reward: 800 },
+  { id: 'nye', name: '跨年没归零', desc: '做完一次跨年行情，或在跨年拉盘窗口卖掉大橙子币', stat: 'nyes', need: 1, reward: 900 },
+  { id: 'fourteen', name: '十四章走完', desc: '完成全部十四章主线', stat: 'chapters', need: 14, reward: 2400 },
 ];
 
 const TRACK_STAT = {
@@ -130,6 +133,7 @@ const TRACK_STAT = {
   arbStory: 'arbStories',
   liqRace: 'liqRaces',
   gasRace: 'gasRaces',
+  nye: 'nyes',
 };
 
 const FULL_DAY_BONUS = 800;
@@ -182,6 +186,7 @@ export function emptyStats() {
     arbStories: 0,
     liqRaces: 0,
     gasRaces: 0,
+    nyes: 0,
   };
 }
 

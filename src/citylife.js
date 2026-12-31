@@ -84,6 +84,7 @@ export const ACTIVITIES = [
   { id: 'meme-shout', kind: 'meme', name: '午夜喊单', x: 116, z: 48, r: 7, rPhone: 11 },
   { id: 'salvage-dock', kind: 'salvage', name: '公海空投打捞', x: 280, z: 338, r: 9, rPhone: 13 },
   { id: 'arb-desk', kind: 'arb', name: '跨所闪贷搬砖', x: 10, z: 46, r: 7, rPhone: 11 },
+  { id: 'nye-desk', kind: 'nye', name: '跨年行情', x: -16, z: 48, r: 7, rPhone: 11 },
 ];
 
 const DAILY = [
