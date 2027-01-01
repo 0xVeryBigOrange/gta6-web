@@ -1237,7 +1237,12 @@ export class Game {
         npc.z = 208;
         npc.behavior = 'idle';
       }
-      dressPed(npc.actor, i);
+      dressPed(npc.actor, i, this.assets.clothMaps || {}, lite);
+      if (lite) {
+        npc.actor.model.traverse((obj) => {
+          if (obj.isMesh) obj.castShadow = false;
+        });
+      }
       this.npcs.push(npc);
     }
     const copKind = this.assets.people.suit ? 'suit' : 'male';
@@ -2260,9 +2265,13 @@ export class Game {
       npc.actor.model.position.set(npc.x, 0, npc.z);
       npc.actor.model.rotation.y = npc.yaw;
       const d = Math.hypot(npc.x - this.player.x, npc.z - this.player.z);
+      if (npc.actor.gear) {
+        const showGear = d < (phone ? 26 : 54);
+        for (const gear of npc.actor.gear) gear.visible = showGear;
+      }
       if (d < nearMix || (d < midMix && this.animTick % 2 === 0)) {
         npc.actor.mixer.update(step);
-        if (d < nearMix) poseLife(npc.actor, npc.speed || 0, this.time + npc.x);
+        if (d < nearMix && !phone) poseLife(npc.actor, npc.speed || 0, this.time + npc.x);
       }
     }
     const farDist = (TIER_CAPS[this.tier] || TIER_CAPS.low).cars;

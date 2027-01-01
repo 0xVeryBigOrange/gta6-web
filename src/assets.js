@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -87,7 +88,7 @@ function paintMaterial(mat, outfit, meshName = '', maps = {}) {
     next.metalness = 0.02;
   } else if (/shirt|vest|jacket/i.test(name)) {
     next.color.setHex(outfit.cloth);
-    next.map = maps.cloth || null;
+    next.map = maps.linen || maps.cloth || null;
     if (maps.clothNor) {
       next.normalMap = maps.clothNor;
       next.normalScale = new THREE.Vector2(0.62, 0.62);
@@ -134,15 +135,32 @@ function aliasClips(clips) {
   return out;
 }
 
-function paintRoot(root, shirt, maps = {}) {
+function cheapLambert(mat) {
+  const next = new THREE.MeshLambertMaterial({
+    color: mat.color ? mat.color.clone() : 0xffffff,
+    map: mat.map || null,
+    emissive: mat.emissive ? mat.emissive.clone() : 0x000000,
+    emissiveIntensity: mat.emissiveIntensity ?? 1,
+    transparent: !!mat.transparent,
+    opacity: mat.opacity ?? 1,
+  });
+  next.name = mat.name || '';
+  return next;
+}
+
+function paintRoot(root, shirt, maps = {}, lite = false) {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
-    obj.castShadow = true;
-    obj.receiveShadow = true;
+    obj.castShadow = !lite;
+    obj.receiveShadow = !lite;
     obj.frustumCulled = true;
     addTriplanarUv(obj.geometry);
     if (Array.isArray(obj.material)) obj.material = obj.material.map((m) => paintMaterial(m, shirt, obj.name, maps));
     else if (obj.material) obj.material = paintMaterial(obj.material, shirt, obj.name, maps);
+    if (lite) {
+      if (Array.isArray(obj.material)) obj.material = obj.material.map((m) => cheapLambert(m));
+      else if (obj.material) obj.material = cheapLambert(obj.material);
+    }
   });
 }
 
@@ -220,7 +238,7 @@ const LAMP_KIND = {
   BlueLights: 'blue',
 };
 
-function finishCar(root, paint = 0) {
+function finishCar(root, paint = 0, lite = false) {
   const seen = new Set();
   root.traverse((obj) => {
     if (!obj.isMesh) return;
@@ -231,13 +249,22 @@ function finishCar(root, paint = 0) {
       const name = mat.name || '';
       const lamp = LAMP_KIND[name];
       if (mat.map) {
-        const maps = carResponseMaps(mat.map);
-        if (maps) {
-          mat.roughnessMap = maps.rough;
-          mat.metalnessMap = maps.metal;
-          mat.roughness = 1;
-          mat.metalness = 1;
-          if ('envMapIntensity' in mat) mat.envMapIntensity = 1.05;
+        if (paint) mat.color.set(paint);
+        if (lite) {
+          mat.roughness = 0.46;
+          mat.metalness = 0.18;
+          mat.roughnessMap = null;
+          mat.metalnessMap = null;
+          if ('envMapIntensity' in mat) mat.envMapIntensity = 0.35;
+        } else {
+          const maps = carResponseMaps(mat.map);
+          if (maps) {
+            mat.roughnessMap = maps.rough;
+            mat.metalnessMap = maps.metal;
+            mat.roughness = 1;
+            mat.metalness = 1;
+            if ('envMapIntensity' in mat) mat.envMapIntensity = 1.05;
+          }
         }
       } else if (lamp && mat.emissive) {
         mat.emissive.copy(mat.color);
@@ -338,7 +365,7 @@ export async function loadExtraPeople(assets) {
     if (assets.people[name]) return;
     const gltf = await loadGltf(loader, `${BASE}models/people/${name}.glb`);
     const template = SkeletonUtils.clone(gltf.scene);
-    paintRoot(template, OUTFITS[name], assets.clothMaps || {});
+    paintRoot(template, OUTFITS[name], assets.clothMaps || {}, assets.rideQuality === 'low');
     groundCenter(template, { axis: 'y', value: 1.84 });
     assets.people[name] = { template, clips: aliasClips(gltf.animations) };
   }));
@@ -347,12 +374,144 @@ export async function loadExtraPeople(assets) {
 const CAR_FILES = ['sedan', 'suv', 'hatchback-sports', 'police', 'taxi', 'race', 'sedan-sports'];
 const CRITICAL_CARS = ['sedan'];
 
-function prepCar(scene, name) {
+const TEXTURED_RIDES = new Set(['sedan', 'sedan-sports']);
+
+function swapCarMap(root, map) {
+  if (!map) return;
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (mat?.map) mat.map = map;
+    }
+  });
+}
+
+function addRideLamps(root) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+  const alongZ = size.z >= size.x;
+  const head = new THREE.MeshStandardMaterial({
+    color: 0xfff4d2,
+    emissive: 0xfff1c8,
+    emissiveIntensity: 0.2,
+    roughness: 0.28,
+    metalness: 0.1,
+  });
+  const tail = new THREE.MeshStandardMaterial({
+    color: 0xff3030,
+    emissive: 0xff2020,
+    emissiveIntensity: 0.28,
+    roughness: 0.34,
+    metalness: 0.08,
+  });
+  carLamps.push({ mat: head, kind: 'head' }, { mat: tail, kind: 'tail' });
+  const lampW = Math.max(0.16, (alongZ ? size.x : size.z) * 0.12);
+  const lampH = Math.max(0.08, size.y * 0.08);
+  const y = box.min.y + size.y * 0.46;
+  const side = (alongZ ? size.x : size.z) * 0.28;
+  const front = alongZ ? box.max.z - 0.03 : box.max.x - 0.03;
+  const back = alongZ ? box.min.z + 0.03 : box.min.x + 0.03;
+  for (const sign of [-1, 1]) {
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(alongZ ? lampW : 0.04, lampH, alongZ ? 0.04 : lampW), head);
+    const rear = new THREE.Mesh(new THREE.BoxGeometry(alongZ ? lampW * 0.9 : 0.04, lampH * 0.8, alongZ ? 0.04 : lampW * 0.9), tail);
+    lamp.userData.keep = true;
+    rear.userData.keep = true;
+    lamp.castShadow = false;
+    rear.castShadow = false;
+    if (alongZ) {
+      lamp.position.set(sign * side, y, front);
+      rear.position.set(sign * side, y, back);
+    } else {
+      lamp.position.set(front, y, sign * side);
+      rear.position.set(back, y, sign * side);
+    }
+    root.attach(lamp);
+    root.attach(rear);
+  }
+}
+
+function meshParts(mesh, rel) {
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  if (mats.length === 1 || !mesh.geometry.groups?.length) {
+    const geo = mesh.geometry.clone();
+    geo.applyMatrix4(rel);
+    if (geo.index) geo.clearGroups();
+    return [{ geo, mat: mats[0], cast: mesh.castShadow }];
+  }
+  const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+  const parts = [];
+  for (const group of source.groups) {
+    const geo = new THREE.BufferGeometry();
+    for (const key of ['position', 'normal', 'uv']) {
+      const attr = source.getAttribute(key);
+      if (!attr) continue;
+      const slice = attr.array.slice(group.start * attr.itemSize, (group.start + group.count) * attr.itemSize);
+      geo.setAttribute(key, new THREE.BufferAttribute(slice.slice(), attr.itemSize));
+    }
+    geo.applyMatrix4(rel);
+    parts.push({ geo, mat: mats[group.materialIndex] || mats[0], cast: mesh.castShadow });
+  }
+  return parts;
+}
+
+/** Bake a car into one mesh per material so traffic costs fewer draw calls. */
+function mergeCarDraws(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map();
+  const doomed = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh || obj.userData.keep) return;
+    const rel = new THREE.Matrix4().multiplyMatrices(inv, obj.matrixWorld);
+    for (const part of meshParts(obj, rel)) {
+      const key = part.mat?.uuid || 'mat';
+      if (!buckets.has(key)) buckets.set(key, { mat: part.mat, geos: [], cast: part.cast });
+      buckets.get(key).geos.push(part.geo);
+    }
+    doomed.push(obj);
+  });
+  if (!doomed.length) return;
+  const merged = [];
+  for (const bucket of buckets.values()) {
+    const indexed = bucket.geos.every((geo) => !!geo.index);
+    const flat = indexed ? bucket.geos : bucket.geos.map((geo) => (geo.index ? geo.toNonIndexed() : geo));
+    const geo = flat.length === 1 ? flat[0] : mergeGeometries(flat, false);
+    if (!geo) return;
+    const mesh = new THREE.Mesh(geo, bucket.mat);
+    mesh.castShadow = bucket.cast;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    merged.push(mesh);
+  }
+  for (const obj of doomed) obj.parent?.remove(obj);
+  for (const mesh of merged) root.add(mesh);
+}
+
+function prepCar(scene, name, assets = {}) {
   const root = scene.clone(true);
+  const lite = assets.rideQuality === 'low';
   tuneStatic(root);
-  finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0);
+  if (lite) swapCarMap(root, assets.carLite);
+  finishCar(root, name === 'sedan-sports' ? 0xff6a14 : 0, lite);
   const length = name === 'suv' ? 4.9 : name === 'sedan-sports' ? 4.7 : 4.5;
   groundCenter(root, { axis: 'z', value: length });
+  if (TEXTURED_RIDES.has(name) && !lite) addRideLamps(root);
+  mergeCarDraws(root);
+  if (lite) {
+    const remap = new Map();
+    root.traverse((obj) => {
+      if (!obj.isMesh || !obj.material || Array.isArray(obj.material)) return;
+      const next = cheapLambert(obj.material);
+      remap.set(obj.material, next);
+      obj.material = next;
+      obj.castShadow = false;
+    });
+    for (const lamp of carLamps) {
+      if (remap.has(lamp.mat)) lamp.mat = remap.get(lamp.mat);
+    }
+  }
   return root;
 }
 
@@ -373,7 +532,7 @@ export async function loadExtraCars(assets, onProgress) {
       groundCenter(boat, { axis: 'z', value: 6.2 });
       assets.boat = boat;
     } else {
-      assets.cars[job.key] = prepCar(gltf.scene, job.key);
+      assets.cars[job.key] = prepCar(gltf.scene, job.key, assets);
     }
     done += 1;
     onProgress?.(`车队 ${done}/${jobs.length}`);
@@ -425,7 +584,7 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   const folder = `${BASE}textures/${low ? 'lite/' : ''}`;
   const named = (file, colorSpace) => loadSurface(`${folder}${file}`, colorSpace);
   const full = (file, colorSpace) => loadSurface(`${BASE}textures/${file}`, colorSpace);
-  const [road, roadNor, roadRough, walk, walkNor, walkRough, stucco, stuccoNor, sand, grass, brick, brickNor, cloth, clothNor, denim, glassEmit, glassNor, glassRough] = await Promise.all([
+  const [road, roadNor, roadRough, walk, walkNor, walkRough, stucco, stuccoNor, sand, grass, brick, brickNor, cloth, clothNor, denim, linen, glassEmit, glassNor, glassRough, carLite] = await Promise.all([
     named('road.jpg', THREE.SRGBColorSpace),
     low ? null : named('road_nor.jpg', THREE.NoColorSpace),
     low ? null : named('road_rough.jpg', THREE.NoColorSpace),
@@ -441,9 +600,18 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
     full('cloth.jpg', THREE.SRGBColorSpace),
     low ? null : full('cloth_nor.jpg', THREE.NoColorSpace),
     full('denim.jpg', THREE.SRGBColorSpace),
+    named('linen.jpg', THREE.SRGBColorSpace),
     low ? null : full('glass_emit.jpg', THREE.SRGBColorSpace),
     low ? null : full('glass_nor.jpg', THREE.NoColorSpace),
     low ? null : full('glass_rough.jpg', THREE.NoColorSpace),
+    low ? loadSurface(`${BASE}models/car/Textures/colormap-lite.png`, THREE.SRGBColorSpace).then((tex) => {
+      if (!tex) return null;
+      tex.flipY = false;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }) : null,
   ]);
   let asphalt = road;
   let asphaltNor = roadNor;
@@ -465,23 +633,25 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
   }
   if (cloth) cloth.repeat.set(1, 1);
   if (denim) denim.repeat.set(1, 1);
+  if (linen) linen.repeat.set(1, 1);
   if (clothNor) {
     clothNor.wrapS = THREE.RepeatWrapping;
     clothNor.wrapT = THREE.RepeatWrapping;
   }
-  const clothMaps = { cloth, clothNor, denim };
+  const clothMaps = { cloth, clothNor, denim, linen };
 
   const people = {};
   for (const name of peopleFiles) {
     const gltf = loaded[`people:${name}`];
     const template = SkeletonUtils.clone(gltf.scene);
-    paintRoot(template, OUTFITS[name], clothMaps);
+    paintRoot(template, OUTFITS[name], clothMaps, low);
     groundCenter(template, { axis: 'y', value: 1.84 });
     people[name] = { template, clips: aliasClips(gltf.animations) };
   }
 
   const cars = {};
-  for (const name of carFiles) cars[name] = prepCar(loaded[`car:${name}`].scene, name);
+  const ridePack = { rideQuality: quality, carLite };
+  for (const name of carFiles) cars[name] = prepCar(loaded[`car:${name}`].scene, name, ridePack);
 
   const palm = loaded.palm.scene.clone(true);
   tuneStatic(palm, true);
@@ -539,6 +709,8 @@ export async function loadGameAssets(renderer, onProgress, quality = 'high') {
       walkRough, glassEmit, glassNor, glassRough,
     },
     clothMaps,
+    rideQuality: quality,
+    carLite,
     palm,
     palmTall,
     pistol,
