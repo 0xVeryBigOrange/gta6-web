@@ -55,8 +55,16 @@ function findBone(model, pattern) {
 
 const CAPS = [0x243044, 0xff6a14, 0xf4f1ea, 0x1f6f86, 0xc23b4e, 0x2f6b3a];
 
-function clothMat(color, roughness = 0.78) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.03 });
+function clothMat(color, roughness = 0.78, map = null) {
+  return new THREE.MeshStandardMaterial({ color, map, roughness, metalness: 0.03 });
+}
+
+function markGear(actor, mesh) {
+  mesh.userData.pedGear = true;
+  mesh.castShadow = false;
+  actor.gear = actor.gear || [];
+  actor.gear.push(mesh);
+  return mesh;
 }
 
 function leatherMat(color) {
@@ -137,16 +145,25 @@ export function dressShades(actor) {
 }
 
 /** Hats and bags on pedestrians. No extra downloads; the mesh follows the head bone. */
-export function dressPed(actor, index) {
+export function dressPed(actor, index, maps = {}, lite = false) {
   const kind = index % 5;
   const color = CAPS[index % CAPS.length];
+  const weave = maps.linen || maps.cloth || null;
+  const seg = lite ? 6 : 8;
   if (kind === 0 || kind === 1) {
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.12, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2),
-      clothMat(color),
-    );
-    cap.castShadow = false;
+    const cap = markGear(actor, new THREE.Mesh(
+      new THREE.SphereGeometry(0.12, seg, lite ? 4 : 6, 0, Math.PI * 2, 0, Math.PI / 2),
+      clothMat(color, 0.78, weave),
+    ));
     cap.scale.set(1.2, 0.62, 1.2);
+    if (!lite) {
+      const brim = markGear(actor, new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.16, 0.018, seg),
+        clothMat(color, 0.7, weave),
+      ));
+      brim.position.set(0, -0.01, 0.04);
+      cap.add(brim);
+    }
     const head = findBone(actor.model, /^Head$/);
     if (head) {
       cap.position.set(0, 0.1, 0.02);
@@ -158,25 +175,33 @@ export function dressPed(actor, index) {
     return;
   }
   if (kind === 2) {
-    const bag = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.26, 0.1), clothMat(color));
-    bag.castShadow = false;
+    const bag = markGear(actor, new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.28, 0.12), clothMat(color, 0.78, weave)));
     bag.position.set(0.02, 1.16, -0.18);
     actor.model.add(bag);
-    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 5, 8), leatherMat(color));
+    if (!lite) {
+      const strap = markGear(actor, new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.03), clothMat(color, 0.7, weave)));
+      strap.position.set(0.16, 1.28, -0.02);
+      strap.rotation.z = 0.35;
+      actor.model.add(strap);
+    }
+    const cuff = markGear(actor, new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.01, 5, lite ? 6 : 8), leatherMat(color)));
     cuff.rotation.x = Math.PI / 2;
-    cuff.castShadow = false;
     cuff.position.set(0.28, 0.92, 0.04);
     actor.model.add(cuff);
     return;
   }
   if (kind === 3) {
-    const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.18), clothMat(color, 0.86));
-    scarf.castShadow = false;
+    const scarf = markGear(actor, new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.18), clothMat(color, 0.86, weave)));
     scarf.position.set(0, 1.4, 0.06);
     actor.model.add(scarf);
+    if (!lite) {
+      const tail = markGear(actor, new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.04), clothMat(color, 0.86, weave)));
+      tail.position.set(0.08, 1.26, 0.1);
+      actor.model.add(tail);
+    }
   }
-  const band = new THREE.Mesh(
-    new THREE.TorusGeometry(0.11, 0.016, 5, 10),
+  const band = markGear(actor, new THREE.Mesh(
+    new THREE.TorusGeometry(0.11, 0.016, 5, lite ? 8 : 10),
     new THREE.MeshStandardMaterial({
       color,
       emissive: color,
@@ -184,9 +209,8 @@ export function dressPed(actor, index) {
       roughness: 0.32,
       metalness: 0.2,
     }),
-  );
+  ));
   band.rotation.x = Math.PI / 2;
-  band.castShadow = false;
   band.position.set(0, 1.36, 0.05);
   actor.model.add(band);
 }
